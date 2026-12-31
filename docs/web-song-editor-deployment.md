@@ -11,14 +11,14 @@ této doméně. Samostatný GitHub Pages build lze zkoušet v režimu
 
 ## Nasazení na GitHub Pages
 
-1. Zkontrolujte změny, vytvořte commit a push do větve `test` (aktuální větev),
-   případně `main` / `master`. Commit musí zahrnovat celý současný editor,
+1. Zkontrolujte změny ve větvi `test`. Až je chcete zveřejnit, přeneste je do větve
+   `Sbor` a odešlete ji na GitHub. Commit musí zahrnovat celý současný editor,
    lockfile i `.github/workflows/web-song-editor-pages.yml`.
 2. V GitHub repozitáři otevřete **Settings → Pages → Build and deployment →
-   Source: GitHub Actions**. Pokud prostředí `github-pages` omezuje větve,
-   povolte zvolenou větev nebo nasaďte z povolené větve.
+   Source: GitHub Actions**. Prostředí `github-pages` povoluje nasazení z větve
+   `Sbor`.
 3. V **Actions → Web song editor Pages** ověřte úspěch jobů build a deploy.
-   Workflow lze spustit také ručně přes **Run workflow** po pushi jeho souboru.
+   Workflow lze spustit také ručně přes **Run workflow** s vybranou větví `Sbor`.
 4. Otevřete URL z deployment environment `github-pages`. Musí odpovídat editoru,
    nestačí zelený workflow ani HTTP 200. Ověřte také obnovení stránky.
 
