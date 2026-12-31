@@ -100,7 +100,8 @@ class ProjWindow():
                 idx = len(self.animated)
                 self.animated.append(StationaryPageWidget(
                     self.canvas, widget, fonts, style_mode(stl),
-                    getattr(self.master, 'hall_max_rows', DEFAULT_HALL_ROWS)))
+                    getattr(self.master, 'hall_max_rows', DEFAULT_HALL_ROWS),
+                    hall_font=getattr(self.master, 'hall_font', None)))
                 x = 'animated'
             elif widget["type"] == 'one_line':
                 if len(self.master.onlineSources) == 0:

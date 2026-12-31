@@ -22,6 +22,7 @@ class ProjectionProfiles:
         self._preserve_last = False
         self.monitor_names = []
         self.hall_max_rows = DEFAULT_HALL_ROWS
+        self.hall_font = {}
         last = self.profile_dir / 'last-layout.json'
         if last.exists():
             self._preserve_last = not self.restore_profile(last)
@@ -131,6 +132,8 @@ class ProjectionProfiles:
                 outputs[-1]['collection_settings'] = deepcopy(proj.collection_settings)
         data = dict(version=2, outputs=outputs, monitor_names=getattr(self, 'monitor_names', []),
                     hall_max_rows=getattr(self, 'hall_max_rows', DEFAULT_HALL_ROWS))
+        if getattr(self, 'hall_font', None):
+            data['hall_font'] = dict(self.hall_font)
         if getattr(self, 'profile_name', None):
             data['profile_name'] = self.profile_name
         return data
@@ -235,6 +238,7 @@ class ProjectionProfiles:
             self.monitors = monitors
             self.projectors = new_projectors
             self.hall_max_rows = layout_row_limit(data, self.projStyles)
+            self.hall_font = dict(data.get('hall_font', {}))
             self.profile_name = data.get('profile_name')
             self.monitor_names = data.get('monitor_names', [])
             self.chooseProj['values'] = monitor_labels(self.monitors, self.monitor_names)

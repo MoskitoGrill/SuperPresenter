@@ -1,4 +1,436 @@
-# Samostatný webový editor písní — plán a předání
+# Webový zpěvník a nedělní chvály — aktuální zadání
+
+Zadání po schůzi, doplněné 12. 12. 2026. Dosavadní webový editor je prototyp.
+Níže je zadání pro finální provoz. Historické předání prototypu je na konci
+souboru a slouží jako zdroj pro formáty, kompatibilitu a dosavadní ověření.
+
+## Cíl a provoz
+
+- **Interní web** pro kapelníky a další pověřené osoby. Úvodní obrazovka má
+  dvě akce, **Editor písní** a **Výběr písní na neděli**. Obě jsou na jednom
+  interním odkazu. Přístup ověřuje stávající církevní web, editor vlastní
+  přihlašovací obrazovku nemá.
+- **Webový zpěvník** pro procházení písní a čtení textů na telefonu či
+  tabletu. Členové kapely na něm navíc otevřou potvrzený playlist přes
+  sdílený odkaz s oprávněním ze sborového webu. Rozsah přístupu k běžnému zpěvníku se určí
+  před jeho zpřístupněním.
+- **Desktopový SuperPresenter** umí dál sestavit playlist ručně. Přibude
+  aktualizace dat a akce **Chvály na neděli** pro vložení celého seznamu.
+- Testovací frontend se sestavuje pro GitHub Pages. Ověřenou identitu
+  a oprávnění internímu API předává stávající web. Databázi obsluhuje
+  samostatná služba. Web se později začlení do církevních stránek
+  a službu s databází musí jít přestěhovat včetně dat. Služba ověřuje
+  oprávnění při čtení i zápisu. Soukromá knihovna, přístupové údaje a
+  nedělní playlisty se nepřibalují do statického buildu.
+
+## Editor písní a společná knihovna
+
+- Vyhledat a vybrat píseň z databáze, založit novou nebo vložit existující
+  přes XML, TXT či DOCX. Stáhnout šablony TXT a DOCX i píseň jako XML, TXT
+  nebo DOCX. Uložit úpravy do databáze. Stažení souboru je samostatná akce.
+- Píseň má název, oblast **Sloky** a karty s nadpisem **Sloka 1**,
+  **Refrén 1**, **Bridge 1** apod., textovým polem a křížkem pro odebrání.
+  Dopad odebrání na jazyky a pořadí se před potvrzením zobrazí.
+- V **Pořadí přehrávání** je název opakování, přepnutí mezi existujícími
+  pojmenovanými pořadími a založení nového. Běžné pořadí jde sestavit bez
+  psaní interní syntaxe. Součástí je výběr a správa jazyků.
+- Text písně je společný všem kapelám. Jiná posloupnost nebo počet refrénů
+  se řeší pořadím. Jiný překlad či frázování, které má žít samostatně,
+  dostane vlastní píseň a ID, např. **Název písně (Suchdol version)**.
+- Když mají např. `r1` a `r2` shodný text ve všech jazykových variantách
+  včetně jejich dostupnosti, nabídne se sloučení. Po potvrzení se odkazy na
+  `r2` přesměrují na `r1`, každý výskyt zůstane na svém místě. Uživatel může
+  obě části ponechat. Dopad se ověří ve všech dotčených pořadích.
+
+### Co přebíráme z prototypu
+
+- Kompatibilní XML se stabilním `song-id`, zachováním jazyků, pojmenovaných
+  pořadí, výchozího pořadí, starších ID, skupin, řádkových výběrů a metadat.
+  Importované konstrukce bez ovladače se zachovají. Chybný výraz zůstane
+  dostupný s diagnostikou a explicitní náhradou. Vadný soubor nesmí zahodit
+  rozpracovanou práci. Formát ověřovat i proti desktopovému SuperPresenteru.
+- Sdílený text části, opakované zařazení do sledu, přesuny myší a
+  klávesnicí, výběr jednotlivých řádků a sbalitelný náhled. Nový layout
+  může tyto funkce uspořádat podle práce kapelníků.
+- TXT a DOCX jsou pro úpravu vybraného jazyka a převoditelného pořadí.
+  Shodný název nabídne volbu a případný přepis se potvrdí. Úplný přenos
+  písně zajišťuje XML. Zachovat šablony, náhled importu a informaci, že
+  stažení XML samo nenahradí soubor na disku.
+- Zachovat obnovu rozpracované práce a ochranu před jejím zahozením.
+  Konkrétní podobu ukládání konceptu sladit s databázovým postupem.
+
+## Výběr písní na neděli
+
+1. Kapelník otevře výběr pro konkrétní neděli, vybere píseň a dostane
+   stejný editor s výzvou **„Překontroluj chválu, že nic nechybí.“**
+   První verze pracuje s `default` a přeskočí výběr kapely.
+2. **Uložit** vrátí kapelníka k rozpracovanému playlistu. **Uložit a přidat
+   další** rovnou otevře výběr další písně. Úpravy textu se ukládají do
+   společné knihovny, v první verzi lze z tohoto kroku upravit i společné
+   pořadí `default`. Rozpracovaný seznam lze postupně doplňovat a seřadit.
+3. Závěrečné potvrzení uloží playlist s konkrétní podobou textů a pořadí.
+   Tuto verzi čte SuperPresenter i webový zpěvník přes odkaz pro kapelu.
+   Další změna v knihovně se do potvrzeného playlistu propíše po schválení.
+4. Organizační termín je do konce soboty před příslušnou nedělí, v časové
+   zóně `Europe/Prague`. Potvrdit playlist nebo schválit změnu lze i později.
+   Pokud po termínu vznikne změna písně v potvrzeném playlistu, zobrazí se
+   rozdíly a pověřená osoba zvolí jednu z možností:
+   - **Přijmout jen změny textu** je předvolené. Zachová pořadí, opakování
+     a řádkové výběry připravené pro neděli. Při odstraněné části nebo
+     posunutých vybraných řádcích vyžádá kontrolu dotčených míst.
+   - **Přijmout celou změnu** převezme text i navržené pořadí.
+   - **Ponechat připravenou verzi** zachová dosavadní podobu.
+5. Později se kapela jednou založí a při přípravě vybírá ze seznamu.
+   Playlist je vedený pro datum neděle a ID kapely. Opakování v písni se
+   přiřadí podle ID kapely, v rozhraní se ukazuje její název. Použije se
+   existující pořadí kapely, nebo se založí z `default`. Kapely tak mohou
+   současně chystat různé neděle bez přepisování svých seznamů a aranží.
+
+## Odkaz pro kapelu a webový zpěvník
+
+- **Zobrazení playlistu** v hlavičce otevírá stálý odkaz v režimu čtení.
+  Otevře nejbližší potvrzený playlist a šipkami lze přepnout na jinou neděli
+  nebo potvrzenou mimonedělní akci. Přístup ověřuje sborový web.
+  Zpěvník vlastní přihlášení nemá.
+- Na tabletu či telefonu se zobrazí seznam písní ve schváleném sledu a text
+  vybrané písně v pořadí kapely. **Předchozí** a **Další** přecházejí mezi
+  písněmi. Odkaz zůstane stejný po schválení změny. Po obnovení načte novou
+  potvrzenou verzi stejně jako SuperPresenter při další aktualizaci.
+- První vydání nabízí běžné procházení zpěvníku a soukromé otevření
+  playlistu odkazem. Veřejná položka **Nedělní chvály** je případná
+  pozdější volba. Během bohoslužby má playlist sloužit především kapele.
+- Další možnosti zpěvníku jsou akordy s přepínačem zobrazení, náhodný
+  výběr ze zvoleného seznamu, jednoduché promítání a společné hraní.
+  Každá souběžná akce má vlastní místnost a odkaz. Vedoucí zvolí právě
+  hranou píseň a účastníci ji vidí přímo.
+
+## Aktualizace a promítání v SuperPresenteru
+
+- Desktop stáhne potvrzený playlist a potřebná data v neděli v **8:00
+  českého času**. Je-li vypnutý nebo bez připojení, zkusí to při prvním
+  spuštění nebo připojení po osmé. Ruční aktualizace je dostupná i pro
+  schválené změny těsně před začátkem.
+- Akce **Chvály na neděli** vloží celý stažený playlist. Synchronizace
+  nepřepíše rozpracovaný ruční playlist. Při výpadku zůstane dostupná
+  poslední úspěšně stažená verze s viditelným datem a stavem aktualizace.
+- Ve stylu **sál** se celá opakovaná část, která se vejde jednou na
+  snímek, zobrazí jednou jako `//: … ://`. Pro tři a více opakování se
+  zobrazí také počet. Čtyřřádková sloka s kapacitou snímku osm bude
+  jednou. Šestiřádková sloka s kapacitou čtyři se stránkuje a opakuje
+  jako dosud. **Stream** ponechá dosavadní vykreslení.
+- Velikost textu a font pro promítání patří do příslušného prezentačního
+  profilu. Pro čtení na webu a práci v editoru jde o osobní předvolby.
+- Záložky a širší přestavba rozložení desktopu přijdou až po odzkoušení
+  nedělního provozu. Při návrhu se porovná rozhraní s presentation_presenterem.
+
+## Etapy a zadání pro jednotlivé chaty
+
+Po etapě 7 pokračovat vybranými rozšířeními z etapy 9 a úpravami
+desktopu z etapy 10 po zkušebním nedělním průchodu. Etapa 8 přijde na řadu
+po ověření hotového řešení nanečisto a po dohodě o vydání.
+Zadání v každém bloku lze zkopírovat do nového chatu. Před prací přečíst
+pokyny repozitáře a stav předchozích etap.
+Po dokončení zapsat výsledky ověření a otevřené body do tohoto plánu.
+
+### Etapa 1 – Služba, databáze a přístup
+
+Připravit lokálně spustitelnou službu, databázové migrace a přenositelný model písní, revizí, účtů a playlistů. Nastavit přihlášení a oprávnění pro kapelníky, členy kapely a desktop.
+
+Domluvit zdroj prvního naplnění knihovny a postup zálohy a obnovy. Ověřit povolené i odmítnuté čtení a zápis.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 1 – služba, databáze a přístup.
+Připrav lokální službu, databázi, migrace a oprávnění. Ověř přístup jednotlivých rolí a popiš naplnění a obnovu knihovny.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 1 (12. 12. 2026)
+
+- Lokálně funguje samostatné HTTP API s migrací SQLite. Píseň má stabilní
+  `song-id` a revize s úplným XML. Playlist má stálé ID, datum a ID kapely.
+  Potvrzené položky odkazují na konkrétní revizi a pořadí písně.
+- Kapelník čte a upravuje knihovnu a playlisty. Člen čte potvrzený playlist
+  po přidělení přístupu ke konkrétnímu ID. Desktop má samostatný odvolatelný
+  token pro čtení potvrzených playlistů výchozí kapely.
+- Pro první naplnění je připraven import ze složky `songs/`. V pracovní
+  databázi prošel kontrolní import, zápis 190 souborů, záloha a obnova.
+  Opakovaná kontrola po obnově našla všech 190 položek beze změny. Správce
+  před naplněním společné databáze potvrdí konkrétní zdrojovou kopii.
+- Prošly dva integrační testy přes lokální HTTP. Ověřily povolené i zamítnuté
+  čtení a zápis všech rolí, přihlášení a odhlášení, omezení původu požadavku,
+  konflikt revizí, neměnnost potvrzeného textu po úpravě knihovny, obnovu
+  přístupu a playlistu ze zálohy i vrácení importu při konfliktu.
+  Prošlo také všech 11 stávajících testů desktopové knihovny a kompatibility.
+- Spuštění, kontrakt API a postup obsluhy jsou v [návodu ke službě](web-song-service.md).
+  V dalších etapách zbývá napojit webové a desktopové klienty, doplnit
+  schvalování změn playlistu a vybrat produkční hosting.
+
+### Etapa 2 – Interní úvod a editor
+
+Přidat úvod se dvěma vstupy, vyhledání písně v knihovně a editor s uložením do databáze. Převzít import a export XML/TXT/DOCX, šablony, jazyky, pořadí, výběr řádků a obnovu konceptu. Přidat nabídku sloučení shodných částí.
+
+Ověřit, že vícejazyčná píseň projde úpravou, uložením a XML exportem do SuperPresenteru, včetně zachování složitých importovaných pořadí.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 2 – interní úvod a editor.
+Postav interní úvod a databázový editor. Zachovej převody, jazyky, pořadí a ochranu práce z prototypu a ověř export do desktopu.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 2 (12. 12. 2026)
+
+- Interní úvod má **Editor písní** a **Výběr písní na neděli**. Druhý
+  vstup vede na stránku etapy 3. Editor přebírá oprávnění ze stávajícího
+  webu. Pro lokální zkoušku je k dispozici režim bez vlastního přihlášení.
+  Přístup přes ověřenou identitu i odmítnutí přímého zápisu prošly HTTP
+  testy. Lokální otevření a uložení bez přihlášení prošlo v Chromium.
+- Editor vyhledává v knihovně podle názvu i bez diakritiky, otevírá a ukládá
+  písně podle ID a kontroluje základní revizi. Uložení do knihovny a stažení
+  XML/TXT/DOCX jsou samostatné akce. Import TXT/DOCX podle shodného názvu
+  nabídne přepis jednoho jazyka až po potvrzení. Místní koncept je veden
+  zvlášť pro každý účet a adresu služby. Editor místních souborů používá
+  původní úložiště konceptu a je dostupný při nedostupné knihovně.
+- Editor přepíná a zakládá pojmenovaná pořadí. Nabídka sloučení kontroluje
+  text i dostupnost části v každém jazyce. Před potvrzením vypíše dotčená
+  pořadí. Přesměrování zachová pozice, skupiny, opakování a výběry řádků.
+  Pokud některé pořadí nelze přečíst, uživatel ho nejprve musí opravit.
+- TypeScript, produkční build a kontrola obsahu `dist` prošly. Vitest 31/31
+  a Chromium 18/18 prošly. Průchod knihovnou byl navíc ověřen proti skutečné
+  lokální službě s dočasnou SQLite databází. Desktopový loader a parser
+  přijaly stažené XML včetně stabilního ID, jazyků, skupin, řádkových
+  výběrů a výchozího pořadí. Prošlo i 864 kompatibilitních XML roundtripů.
+- V produkčním buildu se adresa služby nastavuje přes `SONG_API_URL`
+  v GitHub Actions. Lokálně web standardně volá `http://127.0.0.1:8765`.
+  Zbývá ověřit nasazenou HTTPS adresu, konkrétní používaný desktopový EXE
+  a etapu 3 s přípravou a schvalováním nedělního playlistu.
+
+### Etapa 3 – Nedělní příprava a revize
+
+Přidat rozpracovaný výběr pro konkrétní neděli. Kapelník upravuje společný text i default, ukládá písně jednotlivě a nakonec potvrdí podobu celého playlistu.
+
+Ověřit tři volby po sobotní půlnoci v českém čase. Předvolená oprava pouze textu musí zachovat pořadí a upozornit na dotčené výběry řádků.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 3 – nedělní příprava a revize.
+Zprovozni přípravu a potvrzení nedělního playlistu s defaultním pořadím. Přidej schvalování pozdních změn s předvoleným přijetím pouze textu.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 3 (13. 12. 2026)
+
+- Interní vstup **Výběr písní na neděli** otevře přípravu pro zvolené
+  datum, výchozí kapelu a pořadí `default`. Po výběru se otevře stejný
+  textový editor s výzvou ke kontrole. **Uložit** vrací ke konceptu,
+  **Uložit a přidat další** rovnou otevře hledání. Koncept je v databázi
+  a písně lze přesouvat a odebírat.
+- Potvrzení uloží pořadí položek a konkrétní revize. Následující změny
+  knihovny jsou vidět k samostatnému schválení. Termín se počítá podle
+  `Europe/Prague` a schvalovat lze i po něm.
+- Výchozí volba přebírá jen text. Skupiny, opakování a výběry řádků
+  zůstanou v potvrzeném XML. Změny v okolí vybraných řádků vyžadují
+  kontrolu. U chybějící použité části nebo výběru mimo nový text lze
+  přijmout celou platnou změnu nebo ponechat potvrzenou verzi. ID
+  playlistu zůstává stejné.
+- HTTP testy ověřily všechny tři volby, odmítnutí souběžného přepisu,
+  hranici sobotní půlnoci v březnu i v létě a čtení potvrzeného XML.
+  Chromium proti skutečnému lokálnímu API ověřilo přípravu dvou písní,
+  přesun, potvrzení a schválení samotného textu po kontrole řádků.
+- Migrace `002_playlist_reviews.sql` se provede při startu služby.
+  Na Windows používá služba `tzdata`. V etapě 4 zbývá napojit
+  automatické a ruční načtení do desktopu, přehrávač přijde v etapě 5.
+
+### Etapa 4 – Desktopové načtení
+
+Přidat automatické stažení v neděli v 8:00 nebo při první příležitosti po osmé, ruční aktualizaci a akci Chvály na neděli. Poslední stažená verze musí být dostupná při výpadku.
+
+Ověřit celý přenos v používaném EXE, pozdní příchod, ruční stažení schválené změny a to, že automatická aktualizace zachová rozpracovaný ruční playlist.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 4 – desktopové načtení.
+Připoj SuperPresenter k potvrzeným nedělním playlistům. Přidej automatickou a ruční aktualizaci, vložení playlistu a ověř nedělní průchod.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 4 (13. 12. 2026)
+
+- Běžící SuperPresenter stahuje v neděli od 8:00 v časové zóně
+  `Europe/Prague`. Po pozdějším spuštění stáhne data při první příležitosti.
+  Nedostupnou službu zkouší znovu po minutě. Automatika ukládá potvrzenou
+  verzi do uživatelského profilu a zachovává aktuální seznam i práci v editoru.
+- V **Hledat píseň** je vedle **+** tlačítko **Chvály na neděli**. Vynutí
+  aktualizaci a nabídne přidání celého seznamu ve schváleném pořadí na
+  konec playlistu. Při výpadku nabídne poslední uloženou verzi s datem
+  a stavem. Vložené pracovní kopie zůstanou oddělené od staženého snímku.
+- Šest testů potvrdilo plánování, čtení ze služby, aktualizaci, zálohu při
+  výpadku a dosavadní funkce okna hledání. Sestavený Windows EXE
+  `dist/3.0.0-20261213-102826/SuperPresenter-v3/SuperPresenter.exe`
+  byl ověřen proti izolované skutečné službě. Po simulovaném startu
+  v 9:00 stáhl verzi 2 a zachoval ruční rozpracovanou píseň. Kliknutí
+  vedle plusu stáhlo nově schválenou verzi 3 a vložilo dvě písně.
+- Pro skutečný počítač v sále zbývá nastavit adresu a desktopový token.
+  Postup je v [návodu ke službě](web-song-service.md#nastavení-desktopového-superpresenteru).
+  Přehrávač ke čtení patří do etapy 5.
+
+### Etapa 5 – Zpěvník a soukromý odkaz
+
+Přidat samostatnou stránku pro procházení zpěvníku a soukromé zobrazení potvrzeného playlistu. Kapelník zkopíruje odkaz a člen kapely s přístupem ze sborového webu na tabletu přechází mezi texty písní.
+
+Ověřit oprávnění, ovládání na telefonu i tabletu a funkčnost stejného odkazu po schválení změny. Nedělní playlist se otevírá přímo přes odkaz.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 5 – zpěvník a soukromý odkaz.
+Přidej druhý web se zpěvníkem a soukromým odkazem pro kapelu. Ověř čtení playlistu, oprávnění a aktualizaci potvrzeného obsahu.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 5
+
+- Samostatné `songbook.html` umožňuje hledat podle názvu a číst text
+  ve zvoleném jazyce. Potvrzený playlist se otevírá stálým odkazem z
+  nedělní přípravy. Písně jsou v potvrzeném pořadí a lze mezi nimi
+  přecházet tlačítky **Předchozí** a **Další**.
+- Přístup přebírá sborový web. Propojení API rozlišuje oprávnění ke
+  katalogu a ke konkrétnímu playlistu. Čtecí cesty přijímají jen čtení.
+- Ověřeno osm testů služby a dvacet scénářů Chromium včetně mobilní a
+  tabletové šířky a otevření téhož odkazu po schválení změny proti
+  místnímu API. Napojení na živý sborový web zbývá.
+- Produkční výstup a způsob předání čtecích oprávnění popisuje
+  [návod ke službě](web-song-service.md).
+
+### Etapa 6 – Výběr kapely
+
+Přidat správu kapel, výběr ze seznamu, playlist pro datum a konkrétní kapelu a její vlastní pojmenované pořadí. Při prvním použití může vyjít z defaultu. Text zůstává společný.
+
+Ověřit souběžnou přípravu dvou kapel a přejmenování kapely bez změny vazeb na její playlisty a pořadí.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 6 – výběr kapely.
+Přidej výběr kapely ze seznamu a přiřazení playlistů i pořadí podle ID kapely. Ověř přípravu dvou kapel a přejmenování.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 6
+
+- V přípravě playlistu lze založit, vybrat a přejmenovat kapelu. Každá
+  má pro stejný termín vlastní koncept, potvrzený playlist a stálý odkaz.
+- Text písně je společný. Při prvním použití kapela dostane své pořadí
+  z `default`. Vazby jsou podle ID kapely, název se používá v rozhraní.
+  Stávající playlisty patří výchozí kapele a používají dosavadní odkazy.
+- Testy zahrnují souběžné ukládání dvou konceptů, různá pořadí stejné
+  písně, přejmenování bez změny odkazu a odmítnutí čtení jiné kapely.
+  V Chromium prošlo 20 scénářů včetně nedělní přípravy dvou kapel.
+- Migrace `003_desktop_bands.sql` doplňuje přiřazení kapely desktopu.
+  Pro jinou než výchozí kapelu nastavte oprávnění účtu a `bandId`
+  podle [návodu ke službě](web-song-service.md#nastavení-desktopového-superpresenteru).
+  Desktop spuštěný ze zdrojového kódu si ověřený playlist přidělené
+  kapely stáhl automaticky i ručně a vložil jej. Nové EXE se sestavilo,
+  jeho spuštění při ověření zablokovala místní zásada řízení aplikací Windows.
+
+### Etapa 7 – Zobrazení a promítání
+
+Pro sál použít značku opakování, když se jedna celá část vejde na snímek. Přidat volbu fontu a velikosti do prezentačních profilů a osobních předvoleb na webu.
+
+Ověřit čtyři řádky při kapacitě osm, šest při kapacitě čtyři, tři opakování, dosavadní výstup streamu a čitelnost na tabletu.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 7 – zobrazení a promítání.
+Přidej zkrácené opakování pro sál a nastavení fontu a velikosti. Ověř stránkování, stream a čitelnost webu na tabletu.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Výsledek etapy 7
+
+- Stacionární sál zobrazí po sobě jdoucí opakování celé části jednou mezi
+  značkami `//:` a `://`, pokud se část vejde na snímek. Od tří opakování
+  doplní počet. Dlouhé části, výběry řádků a snímky sdílené s připnutými
+  nebo vybranými řádky se zobrazují v původním sledu.
+- Stacionární i starší stream ponechávají své vykreslení a sled. Při
+  souběžném promítání drží sál zkrácený snímek po dobu kroků streamu.
+- V **Monitorech a projekčních výstupech** lze u stacionárního sálu
+  nastavit písmo a velikost. Nastavení se ukládá do projekčního profilu.
+  Na webu ovládání **Písmo a velikost** mění text v editoru, ve zpěvníku
+  i v režimu Přehrát a ukládá volbu do prohlížeče.
+- Automaticky ověřeno stránkování, opakování a sled streamu, zachování
+  nastavení v projekčním profilu a čitelnost webu v úzkém okně Chromium.
+  Na skutečném projektoru a tabletu zbývá posoudit čitelnost písma při
+  nedělní zkoušce.
+
+### Etapa 8 – Přesun do ostrého provozu
+
+Ostré nasazení je odložené. Nejdřív dokončit dohodnutá rozšíření a nanečisto
+projít přípravu playlistu, jeho čtení na telefonu či tabletu, stažení a
+promítání v SuperPresenteru, zálohu a obnovu databáze. Teprve po dohodě
+o vydání začlenit web do církevních stránek a přenést službu a databázi na
+dohodnutý hosting.
+
+Ověřit přenesená data, zálohu, oprávnění, již sdílené odkazy a připojení SuperPresenteru.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 8 – přesun do ostrého provozu.
+Připrav přesun na domluvený hosting včetně databáze, oprávnění, odkazů a připojení desktopu.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+### Etapa 9 – Volitelná rozšíření
+
+Podle domluveného rozsahu doplnit zobrazení akordů s přepínačem, náhodný výběr, jednoduché promítání nebo samostatné místnosti pro společné hraní. Zveřejnění nedělních chval vyžaduje samostatnou domluvu.
+
+U vybrané funkce ověřit hlavní scénář. Pokud jde o společné hraní, zkusit dvě souběžné akce s odlišnou aktuální písní.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 9 – volitelná rozšíření.
+Projdeme možnosti zpěvníku z etapy 9 a vybereme rozšíření k implementaci. Shrň, co bude zvolená funkce vyžadovat.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+#### Etapa 9 – Společné akce ve zpěvníku
+
+- Tlačítko **Akce** ve zpěvníku otevírá samostatný seznam. Formulář
+  ukazuje podobné názvy včetně stejného názvu s jiným rokem. Každá akce
+  má vlastní adresu, frontu a aktuální píseň.
+- Každý účastník může přidávat písně. **Přepínající** mění píseň nebo
+  část při přehrávání. **Poslouchající** sledují změny. Bez role je
+  prohlížení samostatné. Přepínání se po ztrátě spojení automaticky uvolní.
+- Ověřeno na dočasné databázi se třemi účastníky a různými rolemi.
+  Pro budoucí nasazení musí sborová proxy povolit rozsah `events`
+  podle [návodu ke službě](web-song-service.md#společné-akce-ve-zpěvníku).
+
+#### Etapa 9 – Akordy
+
+Akordy se píšou do textu před slabiku jako `(A)` nebo `(A/B)`
+pro více variant. Mezery kolem lomítka nehrají roli. Při chybějící
+variantě v jednotlivém místě se použije první akord. Zpěvník,
+nedělní playlist i akce mají osobní přepínač **Akordy** také
+v režimu Přehrát. XML nese čistý text pro desktop a akordy zvlášť.
+
+### Etapa 10 – Rozložení desktopu
+
+Po zkušebním nedělním průchodu projít stávající desktopové ovladače a porovnat je s presentation_presenterem. Podle schváleného návrhu seskupit ovládání do horních záložek.
+
+Ověřit, že základní prezentační akce i ruční a nedělní playlisty zůstávají dostupné.
+
+```text
+Přečti docs/web-song-editor-plan.md. Pokračuj etapou 10 – rozložení desktopu.
+Navrhni a po dohodě uprav rozložení desktopového SuperPresenteru podle etapy 10. Ověř stávající prezentační postupy.
+Po dokončení zapiš do plánu, co funguje, co jsi ověřil a co ještě zbývá.
+```
+
+## Lokální spuštění při vývoji
+
+Ve VS Code otevřít kořen repozitáře a stisknout **Ctrl+Shift+B**. Výchozí
+úloha **Spustit editor písní** spustí vývojový Vite server a otevře
+`http://127.0.0.1:5173/` v prohlížeči. Změny souborů se projeví průběžně.
+Při prvním spuštění v nové kopii projektu musí být nainstalovaný Node a
+závislosti editoru přes `pnpm install` ve složce `web-song-editor`. Pokud je
+port obsazený už spuštěným editorem, stačí použít otevřenou stránku nebo
+zastavit starou úlohu. Lokální API spusťte v samostatném terminálu příkazem
+`python -m superpresenter.song_service serve --local-editor`. Import a
+napojení popisuje [návod ke službě](web-song-service.md). Úloha editoru
+spustí Vite a otevře interní úvod po ověření dostupnosti služby.
+
+---
+
+# Historie prototypu — původní plán a předání
 
 Stav k 4. 11. 2026: finální vizuální vzhled dokončen; aktuální předání a kontroly v oddílu 26. Příprava GitHub Pages je v oddílu 25; publikace se v této etapě neprováděla.
 Aktuální předání DOCX, výsledky a ruční scénář jsou v oddílu 12; TXT v oddílu 11.

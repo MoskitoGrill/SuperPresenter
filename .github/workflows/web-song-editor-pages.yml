@@ -26,6 +26,9 @@ jobs:
         working-directory: web-song-editor
       - run: pnpm build && node scripts/check-dist.mjs
         working-directory: web-song-editor
+        env:
+          VITE_SONG_API_URL: ${{ vars.SONG_API_URL }}
+          VITE_SONGBOOK_URL: ${{ vars.SONGBOOK_URL }}
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web-song-editor
       - run: pnpm test:browser

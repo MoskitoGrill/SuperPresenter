@@ -6,6 +6,7 @@ import unittest
 
 from superpresenter.domain.song import Song
 from superpresenter.services.projection_config import ConfigError, layout_row_limit, load_layout, save_layout
+from superpresenter.services.song_repository import SongRepository
 from superpresenter.services.stationary_navigation import build_plan
 from superpresenter.services.stationary_pages import format_timeline
 from superpresenter.ui.projection_profiles import ProjectionProfiles
@@ -87,11 +88,59 @@ class EditorLimitsTests(unittest.TestCase):
             editor.render_cards()
             self.assertEqual(editor.hall_rows.get(), str(limit))
 
+    def test_hall_typography_roundtrips_through_the_profile_editor(self):
+        editor = self.editor
+        self.assertEqual((editor.hall_family.get(), editor.hall_font_size.get()), ('Helvetica', '33'))
+        self.assertNotIn('hall_font', editor.draft())
+        editor.hall_font_size.set('40')
+        self.assertEqual(editor.draft()['hall_font'], {'size': 40})
+        editor.hall_family.set('Arial')
+        self.assertTrue(editor.save_profile())
+        saved = load_layout(editor.entries[editor.selected_profile]['path'], self.owner.projStyles)
+        self.assertEqual(saved['hall_font'], {'family': 'Arial', 'size': 40})
+        editor.original = saved
+        editor.render_cards()
+        self.assertEqual((editor.hall_family.get(), editor.hall_font_size.get()), ('Arial', '40'))
+        editor.hall_font_size.set('neplatná')
+        with self.assertRaises(ConfigError):
+            editor.draft()
+        editor.hall_family.set('')
+        editor.hall_font_size.set('')
+        editor.refresh_hall_font_defaults()
+        self.assertEqual((editor.hall_family.get(), editor.hall_font_size.get()), ('Helvetica', '33'))
+        self.assertNotIn('hall_font', editor.draft())
+
 
 class RunningLimitsTests(unittest.TestCase):
     setUp = release.ReleaseTests.setUp
     destroy = release.ReleaseTests.destroy
     configure_outputs = release.ReleaseTests.configure_outputs
+
+    def test_hall_shows_repeat_and_profile_font_while_stream_advances(self):
+        gui = self.gui
+        path = Path(self.tmp.name) / 'repeat.xml'
+        song = Song.from_texts('Repeat', {'cs': {'v1': '1\n2\n3\n4'}}, {'default': '(v1)*3'})
+        SongRepository().save(song, path)
+        self.assertTrue(gui.loadSource(str(path)))
+        gui.sourceList = [2]
+        gui.sourceID = 0
+        gui.viewSource()
+        self.configure_outputs([0, 1])
+        gui.hall_font = {'family': 'Arial', 'size': 40}
+        gui.hall_max_rows = 8
+        gui.runButtFun()
+        hall, stream = gui.projectors
+        hall_widget, stream_widget = hall.animated[0], stream.animated[0]
+        self.assertEqual(hall_widget.font.cget('family'), 'Arial')
+        self.assertEqual(hall_widget.font.cget('size'), 40)
+        self.assertNotEqual(stream_widget.font.cget('size'), 40)
+        for _ in range(3):
+            gui.nextStep()
+            self.assertEqual([hall.canvas.itemcget(item, 'text') for item in hall_widget.items[:4]],
+                             ['//: 1', '2', '3', '4 :// ×3'])
+            self.assertEqual([stream.canvas.itemcget(item, 'text') for item in stream_widget.items],
+                             ['1', '2', '3', '4'])
+        self.error.assert_not_called()
 
     def test_restart_recomputes_preview_and_canvas_without_changing_song(self):
         gui = self.gui

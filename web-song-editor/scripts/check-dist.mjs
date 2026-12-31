@@ -12,10 +12,21 @@ function walk(dir, prefix = '') {
   }
 }
 walk(fileURLToPath(root));
-if (!files.includes('index.html')) throw Error('Missing index.html');
+const pages = ['index.html', 'songbook.html'];
+const licenses = [
+  'font-licenses/montserrat.txt', 'font-licenses/open-sans.txt',
+  'third-party-licenses/qrcode-generator.txt',
+];
 for (const file of files) {
-  if (file !== 'index.html' && !/^assets\/index-[\w-]+\.(js|css)$/.test(file)) throw Error(`Unexpected public file: ${file}`);
+  const bundle = /^assets\/(?:index|songbook|libraryApi|playlistDates|songXml|bjb-theme)-[\w-]+\.(js|css)$/.test(file);
+  const font = /^assets\/(?:montserrat|open-sans)-latin(?:-ext)?-[\w-]+\.woff2$/.test(file);
+  const qrBundle = /^assets\/qrcode-[\w-]+\.js$/.test(file);
+  if (!pages.includes(file) && !licenses.includes(file) && !bundle && !font && !qrBundle) {
+    throw Error(`Unexpected public file: ${file}`);
+  }
 }
-const html = readFileSync(new URL('index.html', root), 'utf8');
-if (!html.includes('./assets/') || /(?:src|href)="\//.test(html)) throw Error('Non-relative asset URL');
+for (const page of pages) {
+  const html = readFileSync(new URL(page, root), 'utf8');
+  if (!html.includes('./assets/') || /(?:src|href)="\//.test(html)) throw Error(`Non-relative asset URL in ${page}`);
+}
 console.log('Public artifact allowlist OK:', files.join(', '));

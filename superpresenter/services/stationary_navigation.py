@@ -21,7 +21,7 @@ def style_mode(style):
     return mode
 
 
-def build_plan(song, variant_names, guide, hall_rows=DEFAULT_HALL_ROWS):
+def build_plan(song, variant_names, guide, hall_rows=DEFAULT_HALL_ROWS, *, compact_hall_repeats=False):
     """Interleave selected languages; every physical row counts toward capacity.
 
     Resolve selections before interleaving so original line numbers retain
@@ -55,7 +55,7 @@ def build_plan(song, variant_names, guide, hall_rows=DEFAULT_HALL_ROWS):
         sections.append(LogicalSection(occurrences[0].occurrence_id, tuple(rows),
                                        occurrences[0].append_to_previous,
                                        occurrences[0].whole_section))
-    plan = generate_pages(sections, hall_rows)
+    plan = generate_pages(sections, hall_rows, compact_hall_repeats=compact_hall_repeats)
     return plan, tuple(positions[id(c.stream_page.lines[0])] for c in plan.cues)
 
 
@@ -65,8 +65,9 @@ class CueNavigation:
     Crossing songs lands on the adjacent boundary, making every move exactly
     reversible, including empty songs. Explicit song selection resets to intro.
     """
-    def __init__(self, plans):
+    def __init__(self, plans, *, hall_only=False):
         self.plans = tuple(plans)
+        self.hall_only = hall_only
         self.song = 0
         self.step = 0
 
@@ -101,6 +102,13 @@ class CueNavigation:
                 self.step = self.last_step
         else:
             self.step = max(0, min(self.step + direction, self.last_step))
+        if self.hall_only and previous_cue and previous_cue.hall_page.repeat_count > 1:
+            while self.cue and self.cue.hall_page is previous_cue.hall_page:
+                self.step += direction
+        if self.hall_only and direction == -1 and self.cue and self.cue.hall_page.repeat_count > 1:
+            hall = self.cue.hall_page
+            while self.step > 1 and self.plans[self.song].cues[self.step - 2].hall_page is hall:
+                self.step -= 1
         if (restart_previous_section and direction == -1 and previous_cue
                 and self.cue and self.cue.occurrence_id != previous_cue.occurrence_id):
             occurrence = self.cue.occurrence_id
@@ -117,7 +125,7 @@ class CueNavigation:
 
 class StationaryPageWidget:
     """Canvas adapter: update in place, never clear/repaint an unchanged page."""
-    def __init__(self, canvas, style, fonts, mode, hall_rows=DEFAULT_HALL_ROWS):
+    def __init__(self, canvas, style, fonts, mode, hall_rows=DEFAULT_HALL_ROWS, *, hall_font=None):
         hall_rows, stream_rows = row_limits(hall_rows)
         self.canvas = canvas
         self.page = None
@@ -125,13 +133,20 @@ class StationaryPageWidget:
         # Preserve the existing text area when the operator requests more rows.
         scale = min(1, DEFAULT_HALL_ROWS / limit) if mode == 'stationary_hall' else 1
         font = fonts[style['primaryFont']]
-        if scale < 1:
+        typography = hall_font if mode == 'stationary_hall' and hall_font else {}
+        if typography or scale < 1:
             font = font.copy()
-            size = font.cget('size')
-            font.configure(size=(1 if size > 0 else -1) * max(1, int(abs(size) * scale)))
+            options = dict(typography)
+            if scale < 1:
+                size = options.get('size', font.cget('size'))
+                options['size'] = (1 if size > 0 else -1) * max(1, int(abs(size) * scale))
+            font.configure(**options)
         self.font = font
+        spacing = style['y1'] * scale
+        if typography:
+            spacing = max(spacing, font.metrics('linespace'))
         self.items = [canvas.create_text(
-            style['x'], style['y'] + row * style['y1'] * scale,
+            style['x'], style['y'] + row * spacing,
             text='', anchor='n', fill=style['fill'],
             font=font, width=style.get('width', 1800),
         ) for row in range(limit)]

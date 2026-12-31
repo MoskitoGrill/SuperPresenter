@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 test('create song, shared chorus, identity and safe replacement', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await page.getByLabel('Název písně', { exact: true }).fill('Ruční zkouška');
   await page.getByLabel('Sloka 1', { exact: true }).fill('První sloka');
   await page.getByRole('button', { name: 'Sloka', exact: true }).click();
@@ -34,7 +34,7 @@ test('create song, shared chorus, identity and safe replacement', async ({ page 
 });
 
 test('multilingual groups, named orders, deletion and draft recovery', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   const xml = '<slide name="Languages" song-id="11111111-1111-4111-8111-111111111111"><variant name="cz"><section name="v1">A\nB</section><section name="r">R</section><repetition name="nested">v1</repetition></variant><variant name="uk"><section name="v1">А\nБ</section><section name="r">Р</section></variant><repetition name="live" main="yes">(v1.1:2 @r)*3</repetition></slide>';
   await page.getByLabel('Název písně', { exact: true }).fill('Before');
   page.once('dialog', d => d.accept());
@@ -47,7 +47,7 @@ test('multilingual groups, named orders, deletion and draft recovery', async ({ 
   await page.getByRole('button', { name: 'Přidat jazyk', exact: true }).click();
   await page.getByLabel('Sloka 1', { exact: true }).fill('One\nTwo');
   await page.getByLabel('Refrén', { exact: true }).fill('Chorus');
-  await page.getByLabel('Název opakování', { exact: true }).fill('short');
+  await page.getByLabel(/^Název opakování/).fill('short');
   await page.getByLabel('Název písně', { exact: true }).fill('Original draft');
   page.once('dialog', d => d.accept()); await page.reload();
   await expect(page.getByLabel('Název písně', { exact: true })).toHaveValue('Original draft');
@@ -67,7 +67,7 @@ test('multilingual groups, named orders, deletion and draft recovery', async ({ 
 });
 
 test('invalid legacy guides stay locked and survive text edits, export and reload', async ({ page }) => {
-  await page.goto('./'); page.once('dialog', d => d.accept());
+  await page.goto('./?offline=1'); page.once('dialog', d => d.accept());
   await page.getByLabel('Otevřít XML').setInputFiles({ name: 'legacy.xml', mimeType: 'application/xml', buffer: Buffer.from('<slide name="Legacy"><variant name="cz"><section name="v1">A</section></variant><repetition name="default">V1 missing</repetition></slide>') });
   await expect(page.getByText('Importované pořadí je uzamčené.', { exact: false })).toBeVisible();
   await page.getByLabel('Sloka 1', { exact: true }).fill('Changed');
@@ -82,7 +82,7 @@ test('invalid legacy guides stay locked and survive text edits, export and reloa
 });
 
 test('unreadable local backup is not overwritten and can be downloaded', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await page.evaluate(() => localStorage.setItem('superpresenter-song-draft-v1', '{broken backup'));
   page.once('dialog', d => d.accept()); await page.reload();
   await expect(page.locator('#recovery-status')).toContainText('nelze načíst');
@@ -94,8 +94,27 @@ test('unreadable local backup is not overwritten and can be downloaded', async (
   expect(readFileSync('test-output/corrupt-backup.json','utf-8')).toBe('{broken backup');
 });
 
+test('editor previews chord alternatives and keeps projection text clean in XML', async ({ page }) => {
+  await page.goto('./?offline=1');
+  await page.getByLabel('Název písně', { exact: true }).fill('Zkouška akordů');
+  await page.getByLabel('Sloka 1', { exact: true }).fill('(A/B)První řádek\n(C / D)Druhý řádek');
+  await page.locator('.available-parts').getByRole('button', { name: 'Sloka 1', exact: true }).click();
+  await page.getByText('Náhled výsledného pořadí', { exact: true }).click();
+  const preview = page.locator('#preview');
+  await expect(preview.locator('.chord-symbol')).toHaveText(['A', 'C']);
+  await preview.getByRole('combobox', { name: 'Varianta akordů' }).selectOption({ label: 'B D' });
+  await expect(preview.locator('.chord-symbol')).toHaveText(['B', 'D']);
+  await page.getByText('Stáhnout', { exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'XML', exact: true }).click()]);
+  await download.saveAs('test-output/browser-chords.xml');
+  const xml = readFileSync('test-output/browser-chords.xml', 'utf8');
+  expect(xml).toContain('>První řádek\nDruhý řádek</section>');
+  await page.getByLabel('Otevřít XML').setInputFiles('test-output/browser-chords.xml');
+  await expect(page.getByLabel('Sloka 1', { exact: true })).toHaveValue('(A/B)První řádek\n(C / D)Druhý řádek');
+});
+
 test('language deletion can be cancelled and preserves nested order through reload/export', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await expect(page.getByRole('button', { name: 'Odebrat jazyk', exact: true, includeHidden: true })).toBeDisabled();
   page.once('dialog', d => d.accept());
   await page.getByLabel('Otevřít XML').setInputFiles({ name: 'languages.xml', mimeType: 'application/xml', buffer: Buffer.from('<slide name="Delete language" song-id="11111111-1111-4111-8111-111111111111"><variant name="cz"><section name="v1">Keep</section></variant><variant name="uk"><section name="v1">Remove</section><repetition name="live" main="yes">(v1)*3</repetition></variant></slide>') });
@@ -108,7 +127,7 @@ test('language deletion can be cancelled and preserves nested order through relo
   await page.getByRole('button', { name: 'Odebrat jazyk', exact: true }).click();
   await expect(page.getByLabel('Sloka 1', { exact: true })).toHaveValue('Keep');
   await expect(page.getByRole('button', { name: 'Odebrat jazyk', exact: true, includeHidden: true })).toBeDisabled();
-  await expect(page.locator('.order-list')).toContainText('Skupina · 3×');
+  await expect(page.locator('.order-list')).toContainText('Sloka 1 · 3×');
   page.once('dialog', d => d.accept()); await page.reload();
   await expect(page.getByLabel('Sloka 1', { exact: true })).toHaveValue('Keep');
   await page.getByText('Stáhnout', { exact: true }).click();

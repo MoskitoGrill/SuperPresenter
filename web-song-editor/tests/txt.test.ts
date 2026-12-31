@@ -9,7 +9,11 @@ describe('simple offline TXT', () => {
     const p = parseTxt('\uFEFF' + human.replace('Sloka 1:', 'SLOKA 1').replace('Refrén:', 'REFREN').replace(/\n/g, '\r\n') + '\r\nrefren\r\n');
     expect(p.problems).toEqual([]); expect(p.conflicts).toEqual([]);
     expect(p.sections).toHaveLength(3); expect(p.order).toEqual(['v1','r1','v2','r1','r1']);
-    expect(songFromTxt(p).title).toBe('Ukázková píseň');
+    const song = songFromTxt(p);
+    expect(song.title).toBe('Ukázková píseň');
+    expect(song.selectedRepetition.textContent).toBe('v1 r1 v2 (r1)*2');
+    expect(parseTxt(exportTxt(song)).order).toEqual(p.order);
+    expect(updateLanguageFromTxt(song, p, 0, 0).addedOrder).toBe(false);
   });
   it('rejects forward/missing empty references and does not split internal blank lines', () => {
     expect(parseTxt('Název: A\nBridge 2:\n\nSloka:\nA\n\nB\n').problems.join()).toContain('neexistující');

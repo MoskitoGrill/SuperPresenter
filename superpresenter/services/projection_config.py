@@ -199,12 +199,26 @@ def layout_row_limit(data, styles):
     return row_limits(value)[0]
 
 
+MIN_HALL_FONT_SIZE = 8
+MAX_HALL_FONT_SIZE = 72
+
+
 def validate_layout(data, styles):
     _require(isinstance(data, dict) and type(data.get('version')) is int and data['version'] in (1, 2), 'Profil: nepodporovaná verze (podporovány 1 a 2).')
     try:
         row_limits(data.get('hall_max_rows', DEFAULT_HALL_ROWS))
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
+    font = data.get('hall_font', {})
+    _require(isinstance(font, dict), 'Písmo sálu: očekáván objekt.')
+    if 'family' in font:
+        family = font['family']
+        _require(isinstance(family, str) and 0 < len(family.strip()) <= 120
+                 and not any(ord(c) < 32 for c in family), 'Písmo sálu: neplatný název.')
+    if 'size' in font:
+        size = font['size']
+        _require(type(size) is int and MIN_HALL_FONT_SIZE <= size <= MAX_HALL_FONT_SIZE,
+                 f'Písmo sálu: velikost musí být celé číslo od {MIN_HALL_FONT_SIZE} do {MAX_HALL_FONT_SIZE}.')
     if 'profile_name' in data:
         name = data['profile_name']
         _require(isinstance(name, str) and 0 < len(name.strip()) <= 80 and not any(ord(c) < 32 for c in name), 'Neplatný název profilu.')

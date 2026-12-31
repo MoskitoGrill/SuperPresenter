@@ -23,6 +23,8 @@ from superpresenter.ui.projector_window import ProjWindow
 from superpresenter.ui.song_editor_panel import SongEditorPanel
 from superpresenter.ui.scrollbars import Scrollbar
 from superpresenter.ui.mousewheel import bind_widget_wheel
+from superpresenter.ui.sunday_sync import SundaySync
+from superpresenter.services.sunday_playlist import SundayError
 
 logger = logging.getLogger(__name__)
 
@@ -81,9 +83,13 @@ class GUI(ProjectionProfiles, SongEditorPanel):
         self.start_monitor_watch()
 
         self.draft_open = False
+        self.sunday_sync = SundaySync(self.win, self._update_sunday_status, self._offer_sunday_playlist)
 
     def _destroyed(self, event):
         if event.widget is self.win:
+            sync = getattr(self, 'sunday_sync', None)
+            if sync is not None:
+                sync.close()
             self.stop_monitor_watch()
             timer = getattr(self, '_animation_timer', None)
             if timer is not None:
@@ -694,6 +700,70 @@ class GUI(ProjectionProfiles, SongEditorPanel):
             return
         self._song_search_window = SongSearchWindow(self)
 
+    def _update_sunday_status(self):
+        window = getattr(self, '_song_search_window', None)
+        if window is not None and window.win.winfo_exists():
+            window.update_sunday_status()
+
+    def _offer_sunday_playlist(self, playlist, error):
+        window = getattr(self, '_song_search_window', None)
+        if window is None or not window.win.winfo_exists():
+            return
+        parent = window.win
+        title = 'Chvály na neděli'
+        if playlist is None:
+            tkmsg.showinfo(title, error or 'Nedělní playlist není dostupný.', parent=parent)
+            return
+        if not playlist["items"]:
+            tkmsg.showinfo(title, 'Potvrzený playlist je prázdný.', parent=parent)
+            return
+        status = self.sunday_sync.status()
+        question = f"{status}\n\nPřidat na konec playlistu všech {len(playlist['items'])} písní v připraveném pořadí?"
+        if tkmsg.askyesno(title, question, parent=parent):
+            try:
+                if self.appendSundayPlaylist(playlist):
+                    window.search()
+                    name = playlist.get('eventName')
+                    window.status.configure(text=f'Playlist „{name}“ byl vložen.' if name else 'Playlist byl vložen.')
+            except (SundayError, OSError, ValueError) as exc:
+                tkmsg.showerror(title, f'Playlist se nepodařilo vložit.\n{exc}', parent=parent)
+
+    def appendSundayPlaylist(self, playlist):
+        if not playlist["items"]:
+            return False
+        sorter = getattr(self, 'sorter', None)
+        if sorter is not None and sorter.win.winfo_exists():
+            tkmsg.showinfo('Chvály na neděli', 'Nejdřív zavřete okno s úpravou pořadí playlistu.')
+            return False
+        on_draft = self._is_on_draft()
+        select_first = not self.sourceList and not on_draft
+        if select_first and not self._prepare_song_transition():
+            return False
+        sources = []
+        for path in self.sunday_sync.library.materialize(playlist):
+            source = WidgetSource(str(path))
+            if source.err:
+                raise SundayError(source.load_warning or 'Píseň není dostupná.')
+            validate_editor_fields(source.song)
+            accepted, variants, _ = self.validateSource(source)
+            if not accepted:
+                return False
+            source.variants = [variants[0], '-----', '-----']
+            sources.append(source)
+        if select_first and not self.song_editor_widget.load_song(sources[0].song, sources[0].path):
+            return False
+        start = len(self.sources)
+        self.sources.extend(sources)
+        self.sourceList.extend(range(start, start + len(sources)))
+        if select_first:
+            self.sourceID = 0
+            self.viewSource(reload_editor=False)
+        else:
+            if on_draft:
+                self.sourceID = len(self.sourceList)
+            self.sourceNum.configure(text=f'{self.sourceID + 1} / {self.total_sources()}')
+        return True
+
     def addSource(self, *e):
         paths = filedialog.askopenfilenames(title='Otevřít píseň', initialdir=os.path.join(self.dir, "songs"),
             filetypes=(('Textové soubory', ('*.xml', '*.txt')), ('Všechny soubory', ('*.*'))))
@@ -904,9 +974,8 @@ class GUI(ProjectionProfiles, SongEditorPanel):
 
                 # Explicit modes; legacy navigation remains isolated below.
                 self.pair2_active = False
-                self.stationary_active = any(
-                    style_mode(self.projStyles[p.style]) != 'legacy_scroll'
-                    for p in self.projectors)
+                projector_modes = {style_mode(self.projStyles[p.style]) for p in self.projectors}
+                self.stationary_active = bool(projector_modes - {'legacy_scroll'})
                 self.stationary_navigation = None
                 stationary_plans = []
 
@@ -954,7 +1023,8 @@ class GUI(ProjectionProfiles, SongEditorPanel):
                             plan, src.cue_legacy_steps = build_plan(
                                 src.song,
                                 [v for v in src.variants if v != '-----'], guide,
-                                getattr(self, 'hall_max_rows', DEFAULT_HALL_ROWS))
+                                getattr(self, 'hall_max_rows', DEFAULT_HALL_ROWS),
+                                compact_hall_repeats='stationary_hall' in projector_modes)
                             stationary_plans.append(plan)
                     except ConstructError as exc:
                         construct_error = exc
@@ -979,7 +1049,7 @@ class GUI(ProjectionProfiles, SongEditorPanel):
                     return
 
                 if self.stationary_active:
-                    self.stationary_navigation = CueNavigation(stationary_plans)
+                    self.stationary_navigation = CueNavigation(stationary_plans, hall_only=projector_modes == {'stationary_hall'})
 
                 # 4. OTEVŘENÍ OKEN PROJEKTORŮ
                 self.runningSlide = 0

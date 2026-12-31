@@ -3,11 +3,11 @@ import { test, expect } from '@playwright/test';
 for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
   test(`comfortable workflow ${viewport.width}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto('./');
+    await page.goto('./?offline=1');
     await expect(page.locator('.workspace > div')).toHaveCount(2);
     await expect(page.locator('#sequence > :last-child')).toHaveAttribute('id', 'result');
     await expect(page.locator('#preview')).not.toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Baptisté Šumperk', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Editor písní', exact: true })).toBeVisible();
     await expect(page.locator('.main-actions > button')).toHaveText(['Nová píseň', 'Otevřít', 'Importovat']);
     const title = page.getByLabel('Název písně', { exact: true });
     await expect(title).toHaveValue('');
@@ -41,8 +41,15 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     await page.locator('.available-parts').getByRole('button', { name: 'Refrén 1', exact: true }).click();
     await page.keyboard.press('Enter');
     await expect(page.locator('#preview pre')).toHaveText(['První sloka\nDalší řádek', 'Společný refrén', 'Společný refrén']);
-    await page.locator('.order-handle').nth(2).focus();
+    await expect(page.locator('.order-handle')).toHaveCount(2);
+    await expect(page.locator('.order-handle').nth(1)).toContainText('Refrén 1 · 2×');
+    await page.getByRole('button', { name: 'Odebrat jedno opakování: Refrén 1' }).click();
+    await expect(page.locator('#preview pre')).toHaveCount(2);
+    await page.locator('.available-parts').getByRole('button', { name: 'Refrén 1', exact: true }).click();
+    await page.locator('.order-handle').nth(1).focus();
     await page.keyboard.press('Alt+ArrowUp');
+    await expect(page.locator('.order-handle').nth(0)).toBeFocused();
+    await page.keyboard.press('Alt+ArrowDown');
     await expect(page.locator('.order-handle').nth(1)).toBeFocused();
     await page.locator('.order-handle').nth(1).click();
     await expect(page.getByLabel('Refrén 1', { exact: true })).toBeFocused();
@@ -61,8 +68,14 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     await page.screenshot({ path: `test-output/layout-${viewport.width}.png`, fullPage: true });
     const id = (await page.locator('#app').getAttribute('data-song-id'))!;
     page.once('dialog', d => d.accept()); await page.reload();
-    await expect(page.locator('footer #recovery-status')).toContainText('obnovena');
+    await expect(page.locator('footer #recovery-status')).toBeEmpty();
+    await expect(page.getByText('Místní koncept není záloha.', { exact: false })).toHaveCount(0);
     await expect(page.locator('#app')).toHaveAttribute('data-song-id', id);
+    await page.getByText('Písmo a velikost', { exact: true }).click();
+    await page.getByLabel('Písmo textu').selectOption({ label: 'Georgia' });
+    await page.getByLabel('Velikost textu').selectOption('150');
+    await expect(page.getByLabel('Sloka 1', { exact: true })).toHaveCSS('font-family', /Georgia/);
+    await expect(page.getByLabel('Sloka 1', { exact: true })).toHaveCSS('font-size', '24px');
     await page.getByText('Stáhnout', { exact: true }).click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'XML', exact: true }).click()]);
     expect(download.suggestedFilename()).toBe('Zkouška pohodlí.xml');

@@ -1,5 +1,6 @@
 import { newSong, SongDocument } from '../domain/song';
 import { validate } from '../xml/songXml';
+import { repeatedWholeStep, serializeEditedTree, type Node } from '../construct/tree';
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function heading(line: string) {
@@ -77,21 +78,37 @@ export function songFromTxt(p: TxtPreview): SongDocument {
   const song = newSong(); song.title = p.title;
   const v = song.variants[0]; v.setAttribute('name', p.language); v.replaceChildren();
   for (const s of p.sections) { const e = song.xml.createElement('section'); e.setAttribute('name', s.id); e.textContent = s.text; v.append(e); }
-  const r = song.repetitions[0]; r.setAttribute('name', p.orderName); r.textContent = p.order.join(' ');
+  const r = song.repetitions[0]; r.setAttribute('name', p.orderName);
+  r.textContent = serializeEditedTree(p.order.map(section => ({ section, pinned: false })));
   if (p.main === null) r.removeAttribute('main'); else r.setAttribute('main', p.main);
   validate(song);
   const errors = song.diagnostics(r); if (errors.length) throw new Error(errors.join('\n'));
   return song;
 }
+
+function simpleOrder(tree: Node[]) {
+  const order: string[] = [];
+  for (const node of tree) {
+    if ('children' in node) {
+      const step = repeatedWholeStep(node);
+      if (!step) return undefined;
+      for (let i = 0; i < node.repeat; i++) order.push(step.section);
+    } else {
+      if (node.pinned || node.start !== undefined) return undefined;
+      order.push(node.section);
+    }
+  }
+  return order;
+}
+
 /** Export a selected language/order as an explicitly limited text projection. */
 export function exportTxt(song: SongDocument, variantIndex = 0, repetitionIndex = song.repetitions.indexOf(song.selectedRepetition)): string {
   validate(song);
   const fail = () => { throw new Error('Vybraný jazyk a pořadí nelze převést do jednoduchého textového dokumentu (pokročilé pořadí, vlastní ID, nepoužité či prázdné části nebo nepřevoditelný text). Použijte XML.'); };
   const v = song.variants[variantIndex], r = song.repetitions[repetitionIndex];
   if (!v || !r) return fail();
-  const tree = song.tree(r);
-  const order: string[] = [];
-  for (const n of tree) { if ('children' in n || n.pinned || n.start !== undefined || !song.sections(v).some(s => s.getAttribute('name') === n.section)) fail(); else order.push(n.section); }
+  const order = simpleOrder(song.tree(r));
+  if (!order || order.some(id => !song.sections(v).some(s => s.getAttribute('name') === id))) return fail();
   if (song.sections(v).some(s => !/^[vrb][0-9]+$/.test(s.getAttribute('name')!) || !order.includes(s.getAttribute('name')!) || !s.textContent?.trim() || /[\r]|^\n|\n$/.test(s.textContent))) fail();
   if (!song.title.trim() || /[\r\n]/.test(song.title) || !r.getAttribute('name')?.trim()) fail();
   if (heading(song.title) || /^\s*n[aá]zev\s*:/iu.test(song.title)) fail();
@@ -123,13 +140,13 @@ export function updateLanguageFromTxt(current: SongDocument, p: TxtPreview, vari
   // A changed TXT order becomes a new non-default order; never overwrite trees.
   let matches = false;
   if (selected) {
-    try { matches = next.tree(selected).every(n => !('children' in n) && !n.pinned && n.start === undefined) && next.tree(selected).map(n => 'children' in n ? '' : n.section).join(' ') === order; } catch { /* keep invalid imported guide */ }
+    try { matches = simpleOrder(next.tree(selected))?.join(' ') === order; } catch { /* keep invalid imported guide */ }
   }
   let addedOrder = false;
   if (!matches) {
     let name = orderLabel; let n = 2;
     while (next.repetitions.some(r => r.getAttribute('name') === name)) name = orderLabel + ' ' + n++;
-    const r = next.addRepetition(name); r.textContent = order; addedOrder = true;
+    const r = next.addRepetition(name); r.textContent = imported.selectedRepetition.textContent; addedOrder = true;
   }
   validate(next);
   return { song: next, addedOrder };

@@ -1,5 +1,6 @@
 import { MAX_BYTES, importXml } from '../xml/songXml';
 import { DOCX_MAX_BYTES, readDocx } from './songDocx';
+export const templateFileTypes = '.txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export async function openFile(file: File) {
   return importXml(await readUtf8(file));
 }

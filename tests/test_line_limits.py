@@ -93,6 +93,41 @@ class LineLimitTests(unittest.TestCase):
         self.assertEqual(layout_row_limit(dict(outputs=halls + [stream]), styles), 3)
         self.assertEqual(layout_row_limit(dict(outputs=[stream]), styles), 8)
 
+    def test_compact_hall_only_collapses_whole_repeats_that_fit(self):
+        song = self.song(4)
+        for guide, count, suffix in (('v1 v1', 2, ' ://'), ('(v1)*3', 3, ' :// ×3')):
+            with self.subTest(guide=guide):
+                normal, steps = build_plan(song, ['cs'], guide, 8)
+                plan, compact_steps = build_plan(song, ['cs'], guide, 8, compact_hall_repeats=True)
+                self.assertEqual(plan.stream_pages, normal.stream_pages)
+                self.assertEqual(compact_steps, steps)
+                self.assertEqual([cue.navigation_id for cue in plan.cues],
+                                 [cue.navigation_id for cue in normal.cues])
+                self.assertEqual(len(plan.hall_pages), 1)
+                hall = plan.hall_pages[0]
+                self.assertEqual(hall.repeat_count, count)
+                self.assertEqual([line.text for line in hall.lines], ['//: 0', '1', '2', '3' + suffix])
+                self.assertTrue(all(cue.hall_page is hall for cue in plan.cues))
+                nav = CueNavigation([plan], hall_only=True)
+                nav.move(1)
+                self.assertEqual(nav.step, 1)
+                nav.move(1)
+                self.assertEqual(nav.step, nav.last_step)
+                nav.move(-1)
+                self.assertEqual(nav.step, 1)
+                nav.move(-1)
+                self.assertEqual(nav.step, 0)
+
+        for song, guide, capacity in (
+                (self.song(6), '(v1)*3', 4),
+                (self.song(4), 'v1.1:2 v1.1:2', 8),
+                (self.song(4), 'v1 v1 @v1.4', 9)):
+            with self.subTest(guide=guide, capacity=capacity):
+                normal, _ = build_plan(song, ['cs'], guide, capacity)
+                plan, _ = build_plan(song, ['cs'], guide, capacity, compact_hall_repeats=True)
+                self.assertEqual(plan.hall_pages, normal.hall_pages)
+                self.assertEqual(plan.stream_pages, normal.stream_pages)
+
     def test_renderer_uses_same_capacity_and_scales_large_pages(self):
         style = dict(x=100, y=20, y1=50, primaryFont='main', fill='white')
         for limit in (1, 3, 5, 8, 12):
@@ -117,13 +152,32 @@ class LineLimitTests(unittest.TestCase):
         layout = dict(version=2, outputs=[output])
         cards = editor_cards(layout, [monitor])
         data = layout_from_cards(cards, [monitor], styles)
+        data['hall_font'] = {'family': 'Arial', 'size': 42}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'profile.json'
             save_layout(path, data, styles)
-            self.assertEqual(load_layout(path, styles)['outputs'][0]['lines_per_page'], 3)
+            saved = load_layout(path, styles)
+            self.assertEqual(saved['outputs'][0]['lines_per_page'], 3)
+            self.assertEqual(saved['hall_font'], data['hall_font'])
+        for invalid_font in ({'family': ''}, {'size': True}, {'size': 99}):
+            with self.assertRaises(ConfigError):
+                validate_layout({**layout, 'hall_font': invalid_font}, styles)
         for invalid in (0, -1, True, '3', 3.5):
             output['lines_per_page'] = invalid
             with self.assertRaises(ConfigError):
                 validate_layout(layout, styles)
         del output['lines_per_page']
         validate_layout(layout, styles)  # Old profiles keep their default of eight.
+
+    def test_hall_font_override_copies_font_and_leaves_stream_unchanged(self):
+        style = dict(x=100, y=20, y1=48, primaryFont='main', fill='white')
+        canvas, font = Mock(), Mock()
+        font.copy.return_value.metrics.return_value = 55
+        preference = {'family': 'Georgia', 'size': 40}
+        hall = StationaryPageWidget(canvas, style, {'main': font}, 'stationary_hall', hall_font=preference)
+        font.copy.return_value.configure.assert_called_once_with(**preference)
+        self.assertIs(hall.font, font.copy.return_value)
+        self.assertEqual(canvas.create_text.call_args_list[1].args[1], 75)
+        stream = StationaryPageWidget(Mock(), style, {'main': font}, 'stationary_stream', hall_font=preference)
+        self.assertIs(stream.font, font)
+        font.copy.assert_called_once()
