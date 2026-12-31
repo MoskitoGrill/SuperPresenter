@@ -1,5 +1,6 @@
 import { parseSimple } from '../construct/simple';
-import { parseTree, serializeTree, removeReferences, leaves, budget, risky, type Node } from '../construct/tree';
+import { plainLyrics } from './chords';
+import { parseTree, serializeEditedTree, removeReferences, leaves, budget, risky, type Node } from '../construct/tree';
 
 export class SongDocument {
   constructor(public xml: XMLDocument) {}
@@ -25,7 +26,7 @@ export class SongDocument {
     } catch (error) { return [(error as Error).message]; }
   }
   saveTree(rep: Element, tree: Node[]) {
-    const text = serializeTree(tree); parseTree(text, this.ids);
+    const text = serializeEditedTree(tree); parseTree(text, this.ids);
     const old = rep.textContent; rep.textContent = text;
     const errors = this.diagnostics(rep);
     if (errors.length) { rep.textContent = old; throw new Error(errors.join('\n')); }
@@ -77,12 +78,12 @@ export class SongDocument {
     const changes = populated.filter(r => leaves(this.tree(r)).some(s => s.section === id)).map(r => [r, removeReferences(this.tree(r), id)] as const);
     if (changes.some(([, steps]) => !steps.length)) throw new Error('Odstranění by vyprázdnilo pořadí. Nejprve přidejte do pořadí jinou část.');
     for (const v of this.variants) this.sections(v).find(s => s.getAttribute('name') === id)?.remove();
-    for (const [r, steps] of changes) r.textContent = serializeTree(steps);
+    for (const [r, steps] of changes) r.textContent = serializeEditedTree(steps);
   }
 }
 
 /** Mirrors WidgetSource's physical lines / clearEmpties (see differential tests). */
-export function presentationLines(text: string) { return text.trim().split(/\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/u).map(s => s.replace(/\uFEFF/g, '').replace(/^[ \t]+/u, '')).filter(Boolean); }
+export function presentationLines(text: string) { return text.trim().split(/\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/u).map(s => s.replace(/\uFEFF/g, '').replace(/^[ \t]+/u, '')).filter(line => plainLyrics(line).trim()); }
 
 export function newSong(): SongDocument {
   const doc = document.implementation.createDocument(null, 'slide');

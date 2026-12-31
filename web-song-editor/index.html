@@ -1,2 +1,15 @@
 <!doctype html>
-<html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editor písní SuperPresenter</title></head><body><main id="app"></main><script type="module" src="/src/ui/main.ts"></script></body></html>
+<html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editor písní SuperPresenter</title></head><body>
+  <header class="bjb-header">
+    <div class="bjb-header-inner">
+      <a class="bjb-brand" href="https://www.bjbspk.cz/">BJB Šumperk</a>
+      <nav class="bjb-nav" aria-label="Navigace sboru">
+        <button class="bjb-screen-switch" type="button" hidden></button>
+        <a data-playlist-link href="./songbook.html?playlist=nejblizsi" hidden>Zobrazení playlistu</a>
+        <a class="bjb-nav-action" href="./songbook.html">Zpěvník</a>
+      </nav>
+    </div>
+  </header>
+  <main id="app"></main>
+  <script type="module" src="/src/ui/main.ts"></script>
+</body></html>

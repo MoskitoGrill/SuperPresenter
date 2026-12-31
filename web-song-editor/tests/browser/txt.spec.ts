@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const human = 'Ukázková píseň\r\n\r\nsloka1\r\nŽluťoučký kůň.\r\n\r\nREFREN 1\r\nČeský refrén.\r\n\r\nSloka 2\r\nDruhá sloka.\r\n\r\nRefrén\r\n';
 test('plain TXT, empty template, title collision and safe language-only update', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
 
   const upload = async (text: string) => page.getByLabel('Importovat TXT nebo Word', { exact: true }).setInputFiles({ name: 'pisnicka.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
   await page.getByText('Stáhnout šablonu', { exact: true }).click();

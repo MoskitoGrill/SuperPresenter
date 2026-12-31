@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Spustit editor písní",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "type": "shell",
+      "command": "node",
+      "args": [
+        "node_modules/vite/bin/vite.js",
+        "--host", "127.0.0.1",
+        "--port", "5173",
+        "--strictPort",
+        "--open"
+      ],
+      "windows": {
+        "type": "process",
+        "command": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy", "RemoteSigned",
+          "-File", "${workspaceFolder}/.vscode/run-node.ps1",
+          "node_modules/vite/bin/vite.js",
+          "--host", "127.0.0.1",
+          "--port", "5173",
+          "--strictPort",
+          "--open"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}/web-song-editor"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      }
+    }
+  ]
+}

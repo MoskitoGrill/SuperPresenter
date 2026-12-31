@@ -1,7 +1,7 @@
 name: Web song editor Pages
 on:
   push:
-    branches: [Sbor]
+    branches: [main, master, test]
     paths: ['web-song-editor/**', '.github/workflows/web-song-editor-pages.yml']
   workflow_dispatch:
 permissions:
@@ -26,6 +26,9 @@ jobs:
         working-directory: web-song-editor
       - run: pnpm build && node scripts/check-dist.mjs
         working-directory: web-song-editor
+        env:
+          VITE_SONG_API_URL: ${{ vars.SONG_API_URL }}
+          VITE_SONGBOOK_URL: ${{ vars.SONGBOOK_URL }}
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web-song-editor
       - run: pnpm test:browser
@@ -34,7 +37,6 @@ jobs:
         with:
           path: web-song-editor/dist
   deploy:
-    if: github.ref == 'refs/heads/Sbor'
     needs: build
     runs-on: ubuntu-latest
     permissions:

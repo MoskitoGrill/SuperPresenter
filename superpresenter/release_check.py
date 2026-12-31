@@ -2,11 +2,53 @@
 import os
 from pathlib import Path
 import tempfile
+import time
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from superpresenter.paths import PROJECT_ROOT
 from superpresenter.version import VERSION, RELEASE_STAGE
+
+
+def check_sunday_playlist(gui, day):
+    """Run the real Tk controls against a supplied, isolated API fixture."""
+    from tkinter import messagebox
+
+    def wait_for(condition):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            gui.win.update()
+            if condition():
+                return
+            time.sleep(.025)
+        raise AssertionError(gui.sunday_sync.status())
+
+    with patch('superpresenter.ui.sunday_sync.prague_now',
+               return_value=datetime.fromisoformat(day + 'T09:00:00').replace(tzinfo=ZoneInfo('Europe/Prague'))):
+        initial = list(gui.sourceList)
+        clean_title = gui.song_title.get()
+        gui.song_title.set(clean_title + ' — ruční koncept')
+        wait_for(lambda: gui.sunday_sync.latest is not None)
+        automatic_version = gui.sunday_sync.latest['version']
+        assert gui.sourceList == initial
+        assert gui.song_editor_widget.dirty
+        gui.openSongSearch()
+        window = gui._song_search_window
+        assert window.browse_button.grid_info()['column'] == window.sunday_button.grid_info()['column'] + 1
+        with patch.object(messagebox, 'askyesno', return_value=True) as confirm:
+            window.sunday_button.invoke()
+            wait_for(lambda: len(gui.sourceList) > len(initial))
+            confirm.assert_called_once()
+        playlist = gui.sunday_sync.latest
+        assert gui.sourceList[:len(initial)] == initial and gui.song_editor_widget.dirty
+        opened = [gui.sources[index].song.title for index in gui.sourceList[len(initial):]]
+        assert opened == [item['title'] for item in playlist['items']]
+        window.close()
+        gui.song_title.set(clean_title)
+        return {'date': playlist['sunday'], 'automatic_version': automatic_version,
+                'manual_version': playlist['version'], 'inserted': len(opened)}
 
 
 def run_check():
@@ -103,6 +145,8 @@ def run_check():
                         assert gui.runState
                         gui.runButtFun()
             assert len(rejected) == 6, rejected
+            sunday_day = os.environ.get('SUPERPRESENTER_SMOKE_SUNDAY')
+            tested_sunday = check_sunday_playlist(gui, sunday_day) if sunday_day else None
             gui.runButtFun()
             assert gui.runState
             tcl_version = gui.win.tk.call('info', 'patchlevel')
@@ -130,6 +174,7 @@ def run_check():
                     'start_stop_cycles': 31, 'rapid_navigation_pairs': 120,
                     'edit_during_projection': True, 'invalid_inputs_rejected': len(rejected),
                     'close_during_projection': True, 'callback_errors': errors,
+                    'sunday_playlist': tested_sunday,
                     'song_files': len(list((root / 'songs').rglob('*.xml')))}
         finally:
             if gui is not None:

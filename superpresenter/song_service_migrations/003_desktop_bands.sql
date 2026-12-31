@@ -1,0 +1,4 @@
+CREATE TABLE desktop_bands (
+    username TEXT PRIMARY KEY NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    band_id TEXT NOT NULL REFERENCES bands
+);

@@ -3,27 +3,34 @@
 Stav 3. 11. 2026: připraveno k nasazení, **publikace není ověřena**.
 Cílová adresa: https://moskitogrill.github.io/SuperPresenter/ (při kontrole HTTP 404).
 
+Interní editor využívá přístup stávajícího církevního webu. Pro databázový
+režim musí web obsloužit chráněnou stránku editoru i jeho API na stejné
+doméně. Volitelná proměnná `SONG_API_URL` určuje veřejnou cestu k API na
+této doméně. Samostatný GitHub Pages build lze zkoušet v režimu
+`?offline=1`. Postup napojení je v [návodu ke službě](web-song-service.md).
+
 ## Nasazení na GitHub Pages
 
-1. Zkontrolujte změny, dokončete připravené sloučení commitem a push do větve
-   **`Sbor`** (přesná velikost písmen). `test` zůstává pro vývoj a nenasazuje se.
-   Commit musí zahrnovat celý současný editor,
+1. Zkontrolujte změny, vytvořte commit a push do větve `test` (aktuální větev),
+   případně `main` / `master`. Commit musí zahrnovat celý současný editor,
    lockfile i `.github/workflows/web-song-editor-pages.yml`.
 2. V GitHub repozitáři otevřete **Settings → Pages → Build and deployment →
    Source: GitHub Actions**. Pokud prostředí `github-pages` omezuje větve,
    povolte zvolenou větev nebo nasaďte z povolené větve.
 3. V **Actions → Web song editor Pages** ověřte úspěch jobů build a deploy.
-   Workflow lze spustit také ručně přes **Run workflow** s větví `Sbor` po pushi jeho souboru.
-   Deploy má navíc podmínku větve `Sbor`, takže ruční spuštění z `test` nepublikuje web.
+   Workflow lze spustit také ručně přes **Run workflow** po pushi jeho souboru.
 4. Otevřete URL z deployment environment `github-pages`. Musí odpovídat editoru,
    nestačí zelený workflow ani HTTP 200. Ověřte také obnovení stránky.
 
 Workflow sestaví izolovaný Vite projekt (Node 24, pnpm 11.25.0, frozen lockfile),
 zkontroluje povolený obsah `dist`, provede Chromium testy produkčního sestavení
 pod `/SuperPresenter/` a publikuje **pouze `web-song-editor/dist`**.
+Výstup obsahuje editor `index.html`, zpěvník `songbook.html` a jejich
+hashované soubory JS, CSS a WOFF2. Na sborový web přeneste celý výstup
+včetně `assets/` a licencí písem v `font-licenses/`.
 Žádná knihovna `songs/`, test-output, DOCX příklady, zdrojové mapy ani lokální
-koncepty nejsou součástí artefaktu. Kontrola odmítne každý soubor kromě index.html
-či výsledných hashovaných JS/CSS. Případné budoucí veřejné assety vyžadují
+koncepty nejsou součástí artefaktu. Kontrola povoluje uvedené vstupní stránky
+a výsledné hashované JS/CSS a písma. Případné budoucí veřejné assety vyžadují
 vědomé rozšíření seznamu. Toto neskrývá soubory už přítomné ve veřejném Git
 repozitáři; omezuje pouze obsah nasazeného webu.
 
@@ -59,7 +66,16 @@ v Poznámkovém bloku a později znovu importovat.
 ## Ruční scénář pro kapelníky
 
 Použijte vlastní testovací kopii, nikoli jediný originál; poznamenejte prohlížeč,
-zařízení a URL. Není společná knihovna ani automatické předávání do SuperPresenteru.
+zařízení a URL. Pro scénáře s místními soubory lze použít režim
+`?offline=1`. Automatické předávání do SuperPresenteru přijde
+v etapě 4.
+
+V databázovém režimu otevřete editor přes povolenou stránku stávajícího webu
+nebo spusťte místní službu s `--local-editor`. V editoru vyhledejte píseň,
+upravte jeden jazyk a klikněte na **Uložit do knihovny**. Znovu ji otevřete
+a ověřte novou revizi i ostatní jazyky a pořadí. Pro obnovu změňte další
+řádek, obnovte stránku a zkontrolujte otevřený koncept. Nakonec stáhněte XML
+a ověřte, že nese stejné ID jako píseň v knihovně.
 
 1. **Vytvoření nové písně:** Nová píseň → zadejte název, Sloku, Refrén a Bridge.
    Zkontrolujte diakritiku a více řádků. Obnovte stránku a ověřte název i texty.
@@ -96,13 +112,13 @@ zařízení a URL. Není společná knihovna ani automatické předávání do S
 
 ## Omezení a další etapa
 
-Koncept je pouze v místním úložišti konkrétního prohlížeče a adresy.
+Koncept je v místním úložišti konkrétního prohlížeče, účtu a adresy.
 Smazání dat, anonymní režim nebo jiné zařízení může obnovu znemožnit;
 pravidelně stahujte XML. Více otevřených oken neřeší konflikty.
 Desktopové Python kontroly nenahrazují test konkrétního distribuovaného EXE.
 Firefox, Safari a reálné mobilní stahování zbývají k ručnímu ověření.
-Databáze, účty, společná knihovna a synchronizace jsou budoucí samostatná etapa
-po vyhodnocení zpětné vazby; nyní se nezavádějí.
+Databáze odmítá uložení nad starší revizí. Příprava a potvrzení neděle
+jsou dostupné v interním editoru. Synchronizace desktopu následuje v etapě 4.
 
 ## Výsledky přípravy (3. 11. 2026)
 

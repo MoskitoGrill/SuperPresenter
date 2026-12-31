@@ -43,11 +43,16 @@ class SongSearchWindow:
         self.win.geometry('900x480')
         self.win.rowconfigure(1, weight=1)
         self.win.columnconfigure(0, weight=1)
+        self.toolbar = tk.Frame(self.win)
+        self.toolbar.grid(row=0, column=0, columnspan=2, sticky='ew')
+        self.toolbar.columnconfigure(0, weight=1)
         self.query = tk.StringVar(self.win)
-        self.entry = tk.Entry(self.win, textvariable=self.query)
+        self.entry = tk.Entry(self.toolbar, textvariable=self.query)
         self.entry.grid(row=0, column=0, sticky='ew', padx=10, pady=10)
-        self.browse_button = tk.Button(self.win, text='+', width=3, command=self.browse_files)
-        self.browse_button.grid(row=0, column=1, sticky='e', padx=(0, 10), pady=10)
+        self.browse_button = tk.Button(self.toolbar, text='+', width=3, command=self.browse_files)
+        self.browse_button.grid(row=0, column=2, sticky='e', padx=(0, 10), pady=10)
+        self.sunday_button = tk.Button(self.toolbar, text='Chvály na neděli', command=gui.sunday_sync.manual)
+        self.sunday_button.grid(row=0, column=1, sticky='e', padx=(0, 4), pady=10)
         self.tree = ttk.Treeview(self.win, columns=('title', 'snippet'), show='headings')
         for key, label, width in [('title', 'Název písně', 240), ('snippet', 'Úryvek', 610)]:
             self.tree.heading(key, text=label)
@@ -59,8 +64,11 @@ class SongSearchWindow:
         bind_widget_wheel(self.tree)
         self.status = tk.Label(self.win, text='Načítám knihovnu…')
         self.status.grid(row=2, column=0, sticky='w', padx=10, pady=10)
+        self.sunday_status = tk.Label(self.win, wraplength=800, justify='left')
+        self.sunday_status.grid(row=5, column=0, columnspan=2, sticky='w', padx=10, pady=(0, 10))
+        self.update_sunday_status()
         self.add_button = tk.Button(self.win, text='Přidat', command=self.add, state='disabled')
-        self.add_button.grid(row=3, column=0, sticky='e', padx=10, pady=(0, 10))
+        self.add_button.grid(row=4, column=0, sticky='e', padx=10, pady=(0, 10))
         self.apply_style()
         self.results = []
         self.pending = None
@@ -84,6 +92,11 @@ class SongSearchWindow:
         self.gui.addSource()
         self.search()  # Refresh playlist marks after the existing file picker.
 
+    def update_sunday_status(self):
+        sync = self.gui.sunday_sync
+        self.sunday_status.configure(text=sync.status())
+        self.sunday_button.configure(state='disabled' if sync.requested else 'normal')
+
     def apply_style(self):
         """Reuse the active application's colors and fonts, without changing its theme."""
         gui = self.gui
@@ -94,8 +107,11 @@ class SongSearchWindow:
         selection = gui.stepsList.cget('selectbackground')
         font = gui.stepsList.cget('font')
         self.win.configure(background=background)
+        self.toolbar.configure(background=background)
         self.status.configure(background=background, foreground=foreground,
                               font=gui.sourceTitleEntry.cget('font'))
+        self.sunday_status.configure(background=background, foreground=foreground,
+                                     font=gui.sourceTitleEntry.cget('font'))
         self.entry.configure(**{key: gui.sourceTitleEntry.cget(key) for key in
                                ('background', 'foreground', 'font', 'selectbackground',
                                 'selectforeground', 'insertbackground', 'relief')})
@@ -103,6 +119,9 @@ class SongSearchWindow:
                                     ('background', 'foreground', 'font', 'activebackground',
                                      'activeforeground', 'relief', 'borderwidth')})
         self.browse_button.configure(**{key: gui.openSource.cget(key) for key in
+                                       ('background', 'foreground', 'font', 'activebackground',
+                                        'activeforeground', 'relief', 'borderwidth')})
+        self.sunday_button.configure(**{key: self.browse_button.cget(key) for key in
                                        ('background', 'foreground', 'font', 'activebackground',
                                         'activeforeground', 'relief', 'borderwidth')})
         style = ttk.Style(self.win)
@@ -126,7 +145,6 @@ class SongSearchWindow:
         horizontal.grid(row=2, column=0, sticky='ew', padx=10)
         self.tree.configure(xscrollcommand=horizontal.set)
         self.status.grid(row=3)
-        self.add_button.grid(row=4)
 
     def check_index(self):
         if self.poll is not None:

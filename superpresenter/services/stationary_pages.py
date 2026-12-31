@@ -4,7 +4,8 @@ The caller resolves construct order and language before pagination. Each section
 occurrence needs a persistent unique ID (including repeated occurrences).
 Explicit pinned/repeated copies are ordinary capacity-consuming input rows.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import groupby
 from .projection_limits import DEFAULT_HALL_ROWS, row_limits
 from typing import Iterable
 from urllib.parse import quote
@@ -58,6 +59,7 @@ class SourceRange:
 class HallPage:
     index: int
     lines: tuple[SourceLine, ...]
+    repeat_count: int = 1
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,55 @@ def _source_ranges(lines: tuple[SourceLine, ...]) -> tuple[SourceRange, ...]:
     return tuple(ranges)
 
 
-def generate_pages(sections: Iterable[LogicalSection], hall_rows=DEFAULT_HALL_ROWS) -> PresentationPlan:
+def _compact_hall(sections, halls, owners_by_page, cues, capacity):
+    def repeat_key(section):
+        if section.whole_section and 0 < len(section.lines) <= capacity:
+            return tuple((row.section_id, row.line_index, row.text) for row in section.lines)
+        return None
+
+    runs = {}
+    owner_runs = {}
+    for key, group in groupby(sections, repeat_key):
+        occurrences = tuple(group)
+        if key is not None and len(occurrences) > 1:
+            first = occurrences[0]
+            runs[first.occurrence_id] = (first.lines, len(occurrences))
+            owner_runs.update((section.occurrence_id, first.occurrence_id) for section in occurrences)
+    if not runs:
+        return halls, cues
+
+    # A mixed original page can contain a pin or an explicit selection. Keep
+    # such runs expanded so every existing stream cue still has a hall page.
+    page_runs, mixed = [], set()
+    for owners in owners_by_page:
+        keys = {owner_runs.get(occurrence) for occurrence, _ in owners}
+        run = next(iter(keys)) if len(keys) == 1 else None
+        if len(keys) > 1:
+            mixed.update(keys - {None})
+        page_runs.append(run)
+
+    pages, page_by_original_index, compacted = [], [], {}
+    for hall, run in zip(halls, page_runs):
+        if run is None or run in mixed:
+            page = replace(hall, index=len(pages))
+            pages.append(page)
+        elif run in compacted:
+            page = compacted[run]
+        else:
+            lines, count = runs[run]
+            marked = list(lines)
+            marked[0] = replace(marked[0], text='//: ' + marked[0].text)
+            suffix = ' ://' + (f' ×{count}' if count >= 3 else '')
+            marked[-1] = replace(marked[-1], text=marked[-1].text + suffix)
+            page = HallPage(len(pages), tuple(marked), count)
+            compacted[run] = page
+            pages.append(page)
+        page_by_original_index.append(page)
+    return pages, [replace(cue, hall_page=page_by_original_index[cue.hall_page.index]) for cue in cues]
+
+
+def generate_pages(sections: Iterable[LogicalSection], hall_rows=DEFAULT_HALL_ROWS,
+                   *, compact_hall_repeats=False) -> PresentationPlan:
     """Append same-section selections, whole repeats and pins when they fit.
 
     Empty sections produce no pages. Blank text rows count toward capacity.
@@ -111,9 +161,10 @@ def generate_pages(sections: Iterable[LogicalSection], hall_rows=DEFAULT_HALL_RO
     changing row order or count may change the meaning of an ID.
     """
     hall_rows, stream_rows = row_limits(hall_rows)
-    halls, streams, cues = [], [], []
+    halls, streams, cues, owners_by_page = [], [], [], []
     seen = set()
     blocks = []
+    sections = tuple(sections)
     for section in sections:
         if section.occurrence_id in seen:
             raise ValueError('Duplicate section occurrence ID: ' + section.occurrence_id)
@@ -154,6 +205,7 @@ def generate_pages(sections: Iterable[LogicalSection], hall_rows=DEFAULT_HALL_RO
         for start in range(0, len(rows), hall_rows):
             hall = HallPage(len(halls), rows[start:start + hall_rows])
             halls.append(hall)
+            owners_by_page.append(owners[start:start + hall_rows])
             for offset in range(0, len(hall.lines), stream_rows):
                 stream = StreamPage(len(streams), hall.index, offset,
                                     hall.lines[offset:offset + stream_rows])
@@ -164,6 +216,8 @@ def generate_pages(sections: Iterable[LogicalSection], hall_rows=DEFAULT_HALL_RO
                     _source_ranges(stream.lines),
                     f'{quote(occurrence_id, safe="")}:row:{source_offset}',
                 ))
+    if compact_hall_repeats:
+        halls, cues = _compact_hall(sections, halls, owners_by_page, cues, hall_rows)
     return PresentationPlan(tuple(halls), tuple(streams), tuple(cues))
 
 
@@ -227,7 +281,8 @@ def format_timeline(plan: PresentationPlan) -> str:
         first_stream.setdefault(page.hall_page_index, page.index)
     return '\n'.join(
         f'cue {cue.step_index + 1} -> hall {cue.hall_page.index + 1} / '
-        f'stream {cue.hall_page.index + 1}.{cue.stream_page.index - first_stream[cue.hall_page.index] + 1}'
+        f'stream {cue.stream_page.hall_page_index + 1}.'
+        f'{cue.stream_page.index - first_stream[cue.stream_page.hall_page_index] + 1}'
         f' [{cue.navigation_id}]'
         for cue in plan.cues
     )

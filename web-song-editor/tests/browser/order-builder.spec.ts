@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 test('two-column order, drag, keyboard, selected lines and safe XML roundtrip', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await page.getByLabel('Název písně', { exact: true }).fill('Nové pořadí');
   await page.getByLabel('Sloka 1', { exact: true }).fill('První řádek\n\nDruhý řádek\nТретій рядок\nČtvrtý řádek');
   await page.getByRole('button', { name: 'Refrén', exact: true }).click();
@@ -15,6 +15,8 @@ test('two-column order, drag, keyboard, selected lines and safe XML roundtrip', 
   await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 40, y: 48 } });
   // Drop in the lower half of the last item moves the first item to the end.
   await expect(page.locator('#preview pre')).toHaveText(['Sdílený refrén', 'První řádek\n\nDruhý řádek\nТретій рядок\nČtvrtý řádek', 'První řádek\n\nDruhý řádek\nТретій рядок\nČtvrtý řádek']);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toContainText('Sloka 1 · 2×');
   await page.locator('.order-handle').nth(0).focus(); await page.keyboard.press('Alt+ArrowDown');
   await expect(page.locator('.order-handle').nth(1)).toBeFocused();
   await available.getByRole('button', { name: 'Řádky', exact: true }).click();
@@ -24,19 +26,19 @@ test('two-column order, drag, keyboard, selected lines and safe XML roundtrip', 
   await dialog.getByLabel('Третій рядок', { exact: true }).check();
   await page.screenshot({ path: 'test-output/order-lines-dialog.png' });
   await dialog.getByRole('button', { name: 'Zrušit', exact: true }).click();
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(2);
   await available.getByRole('button', { name: 'Řádky', exact: true }).click();
   await dialog.getByLabel('Druhý řádek', { exact: true }).check();
   await dialog.getByLabel('Третій рядок', { exact: true }).check();
   await dialog.getByRole('button', { name: 'Přidat do pořadí', exact: true }).click();
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);
   await expect(page.locator('#preview pre').last()).toHaveText('Druhý řádek\nТретій рядок');
   await rows.last().getByRole('button', { name: 'Řádky', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Změnit výběr řádků' });
   await edit.getByLabel('Третій рядок', { exact: true }).uncheck();
   await edit.getByLabel('Čtvrtý řádek', { exact: true }).check();
   await edit.getByRole('button', { name: 'Použít vybrané řádky', exact: true }).click();
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(4);
   await expect(page.locator('#preview pre').nth(3)).toHaveText('Druhý řádek');
   await expect(page.locator('#preview pre').nth(4)).toHaveText('Čtvrtý řádek');
   await page.evaluate(() => scrollTo(0, 0));
@@ -46,18 +48,18 @@ test('two-column order, drag, keyboard, selected lines and safe XML roundtrip', 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'XML', exact: true }).click()]);
   await download.saveAs('test-output/browser-order-builder.xml');
   const xml = readFileSync('test-output/browser-order-builder.xml', 'utf8');
-  expect(xml).toContain('v1 r1 v1 v1.2 v1.4');
+  expect(xml).toContain('(v1)*2 r1 v1.2 v1.4');
   await page.getByLabel('Otevřít XML', { exact: true }).setInputFiles('test-output/browser-order-builder.xml');
   await expect(page.locator('#app')).toHaveAttribute('data-song-id', id!);
-  await expect(rows).toHaveCount(5);
-  for (let i = 0; i < 5; i++) await rows.first().getByRole('button', { name: /Odebrat výskyt/ }).click();
+  await expect(rows).toHaveCount(4);
+  for (let i = 0; i < 4; i++) await rows.first().getByRole('button', { name: /Odebrat výskyt/ }).click();
   await expect(page.locator('#preview')).toContainText('Přidejte části');
   await available.getByRole('button', { name: 'Refrén 1', exact: true }).click();
   await expect(page.locator('#preview pre')).toHaveText(['Sdílený refrén']);
 });
 
 test('select and clear several lines by dragging while clicks and keyboard still work', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await page.getByLabel('Sloka 1', { exact: true }).fill('Jeden\nDva\nTři\nČtyři');
   await page.locator('.add-lines').click();
   const dialog = page.getByRole('dialog', { name: 'Přidat vybrané řádky' });
@@ -89,7 +91,7 @@ test('select and clear several lines by dragging while clicks and keyboard still
 });
 
 test('reuse a whole line selection repeatedly and restore its shortcuts with the draft', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await page.getByLabel('Název písně', { exact: true }).fill('Opakované řádky');
   await page.getByLabel('Sloka 1', { exact: true }).fill('Jeden\nDva\nTři');
   await page.locator('.add-lines').click();

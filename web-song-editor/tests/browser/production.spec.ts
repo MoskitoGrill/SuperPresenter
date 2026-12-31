@@ -5,10 +5,11 @@ test('static assets under repository path and editing without network', async ({
   page.on('request', request => requests.push(request.url()));
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('./');
+  await page.goto('./?offline=1');
   await expect(page.getByLabel('Název písně', { exact: true })).toBeVisible();
   const root = new URL(page.url());
   expect(root.pathname.endsWith('/')).toBe(true);
+  root.search = ''; root.hash = '';
   expect(requests.every(url => url.startsWith(root.href))).toBe(true);
   expect(requests.some(url => /\/assets\/.*\.js/.test(url))).toBe(true);
   await context.setOffline(true);

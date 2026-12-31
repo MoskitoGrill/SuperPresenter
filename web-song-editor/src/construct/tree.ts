@@ -59,6 +59,47 @@ export function serializeTree(nodes: Node[]): string {
   return nodes.map(n => 'children' in n ? `(${serializeTree(n.children)})*${n.repeat}`
     : `${n.pinned ? '@' : ''}${n.section}${n.start === undefined ? '' : '.' + n.start + (n.end === undefined ? '' : ':' + n.end)}`).join(' ');
 }
+function isWholeStep(node: Node): node is Step {
+  return !('children' in node) && !node.pinned && node.start === undefined;
+}
+
+export function repeatedWholeStep(group: Group) {
+  const [step] = group.children;
+  return group.repeat > 0 && group.children.length === 1 && isWholeStep(step) ? step : undefined;
+}
+
+export function compactWholeRepeats(nodes: Node[], depth = 0): Node[] {
+  if (depth >= 32) return nodes;
+  const result: Node[] = [];
+  for (const original of nodes) {
+    let node: Node = 'children' in original
+      ? { ...original, children: compactWholeRepeats(original.children, depth + 1) }
+      : original;
+    if ('children' in node && node.repeat > 0 && node.children.length === 1) {
+      const child = node.children[0];
+      if ('children' in child && repeatedWholeStep(child)) {
+        node = { children: child.children, repeat: node.repeat * child.repeat };
+      }
+    }
+    const previous = result.at(-1);
+    const step = 'children' in node ? repeatedWholeStep(node) : isWholeStep(node) ? node : undefined;
+    const preceding = previous && ('children' in previous ? repeatedWholeStep(previous)
+      : isWholeStep(previous) ? previous : undefined);
+    if (previous && step && step.section === preceding?.section) {
+      const count = ('children' in previous ? previous.repeat : 1) + ('children' in node ? node.repeat : 1);
+      result[result.length - 1] = { children: [step], repeat: count };
+    } else result.push(node);
+  }
+  return result;
+}
+
+export function serializeEditedTree(nodes: Node[]): string {
+  if (!risky(nodes)) {
+    const compact = serializeTree(compactWholeRepeats(nodes));
+    if (compact.length <= 16384) return compact;
+  }
+  return serializeTree(nodes);
+}
 export function leaves(nodes: Node[]): Step[] { return nodes.flatMap(n => 'children' in n ? leaves(n.children) : [n]); }
 export function removeReferences(nodes: Node[], id: string): Node[] {
   return nodes.flatMap<Node>(n => {

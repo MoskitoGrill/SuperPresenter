@@ -98,3 +98,32 @@ if legacy.exists():
     song = repo.load(legacy)
     assert song.guide == 'V1 missing' and song.variants[0].sections[0].lines == ['Changed']
     print('OK: invalid legacy guide preserved verbatim through browser text edit/export.')
+
+chords = output / 'browser-chords.xml'
+if chords.exists():
+    section = repo.load(chords).variants[0].sections[0]
+    assert section.lines == ['První řádek', 'Druhý řádek']
+    assert section.attributes['web-chords'] == '(A/B)První řádek\n(C / D)Druhý řádek'
+    assert WidgetSource(str(chords)).err == 0
+    print('OK: desktop recognizes the clean lyrics in an XML with chord annotations.')
+
+library = output / 'browser-library.xml'
+if library.exists():
+    song = repo.load(library)
+    assert song.attributes['song-id'] == '627b4919-573c-4c86-a469-d9fb010b338d'
+    assert song.attributes['old-id'] == 'historic'
+    assert song.main_repetition == 'Neděle' and song.repetition_locations[0][0] == 0
+    assert [r.guide for r in song.repetitions] == ['(v1.1:2 @r1.2)*3 (r1)*2', '(r1)*5']
+    widget = WidgetSource(str(library))
+    assert widget.err == 0 and widget.load_warning is None
+    variants = widget.importVariants()
+    assert variants == ['čeština', 'English']
+    sections = widget.importSections(variants)
+    assert sections == ['v1', 'r1']
+    slide = widget.importSlide(variants, sections)
+    assert slide['English']['v1']['lines'] == ['Edited first', 'Second']
+    assert slide['čeština']['v1']['lines'] == ['První', 'Druhý']
+    for repetition in song.repetitions:
+        plan = parse_construct(repetition.guide, sections)
+        check_expansion(plan, {'v1': 4, 'r1': 4}, copies=len(variants))
+    print('OK: database editor download accepted by the desktop loader and parser.')

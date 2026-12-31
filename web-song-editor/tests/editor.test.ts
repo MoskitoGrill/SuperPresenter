@@ -4,9 +4,40 @@ import { resolve, join } from 'node:path';
 import { newSong, presentationLines } from '../src/domain/song';
 import { importXml, exportXml } from '../src/xml/songXml';
 import { parseSimple } from '../src/construct/simple';
-import { parseTree, serializeTree, budget } from '../src/construct/tree';
+import { parseTree, serializeTree, serializeEditedTree, budget } from '../src/construct/tree';
+import { chordVariants, plainLyrics } from '../src/domain/chords';
 
 describe('editor model and safe XML', () => {
+  it('stores chord choices separately and keeps the projection text and its line positions', () => {
+    const text = '(A/B)První řádek\n(D  / E)Druhý (zticha)\n(F#)Třetí';
+    const song = newSong();
+    song.sections()[0].textContent = text;
+    expect(plainLyrics(text)).toBe('První řádek\nDruhý (zticha)\nTřetí');
+    expect(chordVariants([text])).toEqual(['A D F#', 'B E F#']);
+    expect(plainLyrics('( / C )První (A/)druhý (/)třetí')).toBe('První druhý (/)třetí');
+    expect(chordVariants(['(/C)První (A/)druhý'])).toEqual(['A', 'C']);
+    expect(chordVariants(['(A/)První'])).toEqual(['A', 'Bez akordů']);
+    const xml = exportXml(song);
+    const desktop = new DOMParser().parseFromString(xml, 'application/xml').querySelector('section')!;
+    expect(desktop.textContent).toBe(plainLyrics(text));
+    expect(desktop.getAttribute('web-chords')).toBe(text);
+    expect(importXml(xml).sections()[0].textContent).toBe(text);
+    expect(importXml(xml.replace('První řádek\n', 'Nový řádek\n')).sections()[0].textContent).toContain('Nový řádek');
+    expect(exportXml(importXml(xml))).toBe(xml);
+  });
+  it('compacts consecutive whole sections only in edited orders', () => {
+    const ids = ['v1', 'v4', 'r1'];
+    const edited = (guide: string) => serializeEditedTree(parseTree(guide, ids));
+    expect(edited('v1 v1')).toBe('(v1)*2');
+    expect(edited('(v1)*2 v1 r1 v1 v4')).toBe('(v1)*3 r1 v1 v4');
+    expect(edited('v1 (v1 v1)*2')).toBe('(v1)*5');
+    expect(edited('v1.1 v1.1 @v1 @v1')).toBe('v1.1 v1.1 @v1 @v1');
+    expect(edited('v1 v4 v1')).toBe('v1 v4 v1');
+    const song = importXml('<slide><variant name="cs"><section name="v1">Text</section></variant><repetition name="default">v1 v1</repetition></slide>');
+    expect(exportXml(song)).toContain('>v1 v1</repetition>');
+    song.saveTree(song.selectedRepetition, song.tree(song.selectedRepetition));
+    expect(exportXml(song)).toContain('>(v1)*2</repetition>');
+  });
   it('shares chorus references, keeps identity and creates an explicit copy', () => {
     const song = newSong(); song.title = 'Zkouška & naděje';
     song.addSection('v'); song.addSection('r');

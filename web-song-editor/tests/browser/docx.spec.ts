@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
 test('Word DOCX template, real Word-saved input, selected language export and safe update', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?offline=1');
 
   const preview = page.getByRole('region', { name: 'Náhled importu DOCX', exact: true, includeHidden: true });
   const upload = async (bytes: Uint8Array) => page.getByLabel('Importovat TXT nebo Word', { exact: true }).setInputFiles({ name: 'pisnicka.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(bytes) });

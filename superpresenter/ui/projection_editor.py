@@ -8,7 +8,8 @@ from superpresenter.ui.scrollbars import Scrollbar
 from superpresenter.ui.mousewheel import bind_canvas_wheel
 
 from superpresenter.services.projection_config import (
-    ConfigError, layout_row_limit, monitor_labels, load_layout, match_monitor, monitor_identity,
+    ConfigError, MAX_HALL_FONT_SIZE, MIN_HALL_FONT_SIZE,
+    layout_row_limit, monitor_labels, load_layout, match_monitor, monitor_identity, validate_layout,
 )
 from superpresenter.services.projection_profile_catalog import profile_catalog, next_profile_name, save_named_profile, delete_named_profile
 from superpresenter.services.projection_editor_model import editor_cards, layout_from_cards
@@ -29,6 +30,7 @@ class ProjectionEditor:
                 stored = load_layout(entry['path'], owner.projStyles)
                 if (stored.get('outputs') == self.original.get('outputs')
                         and stored.get('monitor_names', []) == self.original.get('monitor_names', [])
+                        and stored.get('hall_font', {}) == self.original.get('hall_font', {})
                         and layout_row_limit(stored, owner.projStyles) == layout_row_limit(self.original, owner.projStyles)):
                     self.selected_profile = i
                     break
@@ -195,6 +197,10 @@ class ProjectionEditor:
 
     def render_cards(self):
         self.hall_rows = tk.StringVar(self.win, value=str(layout_row_limit(self.original, self.owner.projStyles)))
+        typography = self.original.get('hall_font', {})
+        self.hall_family = tk.StringVar(self.win, value=typography.get('family', ''))
+        self.hall_font_size = tk.StringVar(self.win, value=str(typography.get('size', '')))
+        self.hall_font_defaults = ('', '')
         self.cards = []
         for widget in self.body.winfo_children():
             widget.destroy()
@@ -219,6 +225,7 @@ class ProjectionEditor:
             preview.bind('<Configure>', lambda event: self.draw_map())
             self.cards.append(card)
             self.add_output(card, draft['outputs'][0])
+        self.refresh_hall_font_defaults()
 
         matches = [match_monitor(output['monitor'], self.monitors) for output in self.original['outputs']]
         if any(index is not None and matches.count(index) > 1 for index in matches):
@@ -235,8 +242,24 @@ class ProjectionEditor:
         self.profile_choice['values'] = [entry['name'] for entry in self.entries]
         self.profile_choice.current(self.selected_profile)
 
+    def refresh_hall_font_defaults(self):
+        selected = (row['combo'].current() for card in self.cards for row in card['outputs'])
+        styles = self.owner.projStyles
+        hall = next((styles[index - 1] for index in selected if index > 0
+                     and style_mode(styles[index - 1]) == 'stationary_hall'), None)
+        if hall:
+            widget = next((widget for widget in hall['widgets'] if widget['type'] != 'image'), None)
+            font = hall['fonts'][widget['primaryFont']] if widget else {}
+        else:
+            font = {}
+        defaults = (font.get('family', ''), str(font.get('size', '')))
+        for field, previous, current in zip((self.hall_family, self.hall_font_size), self.hall_font_defaults, defaults):
+            if not field.get().strip() or field.get() == previous:
+                field.set(current)
+        self.hall_font_defaults = defaults
+
     def state(self):
-        return (self.profile_name.get(), self.hall_rows.get(), [
+        return (self.profile_name.get(), self.hall_rows.get(), self.hall_family.get(), self.hall_font_size.get(), [
             (card['label'].get(), [(row['combo'].current(), row['fullscreen'].get(), row['collection'], deepcopy(row.get('collection_settings')))
                                   for row in card['outputs']]) for card in self.cards])
 
@@ -343,6 +366,19 @@ class ProjectionEditor:
                   style='Projection.TEntry').pack(fill='x', pady=4)
         ttk.Label(row_frame, text=f'Maximum sálu (společné pro všechny výstupy).\nStream použije nejvýše {STREAM_STANDARD_ROWS} řádky.',
                   style='Projection.Status.TLabel').pack(anchor='w')
+        ttk.Label(row_frame, text='Písmo sálu', style='Projection.TLabel').pack(anchor='w')
+        family = ttk.Combobox(row_frame, textvariable=self.hall_family, font=self.font, style='Projection.TCombobox',
+                              values=[''] + sorted(set(tkfont.families(self.win)), key=str.casefold))
+        family.pack(fill='x', pady=4)
+        family.bind('<MouseWheel>', self._canvas_wheel)
+        ttk.Label(row_frame, text=f'Velikost písma ({MIN_HALL_FONT_SIZE}–{MAX_HALL_FONT_SIZE} b.)',
+                  style='Projection.TLabel').pack(anchor='w')
+        size = ttk.Entry(row_frame, textvariable=self.hall_font_size, font=self.font, style='Projection.TEntry')
+        size.pack(fill='x', pady=4)
+        for field in (family, size):
+            field.bind('<FocusOut>', lambda event: self.refresh_hall_font_defaults())
+        ttk.Label(row_frame, text='Vymazáním hodnoty obnovíte výchozí nastavení stylu.',
+                  style='Projection.Status.TLabel').pack(anchor='w')
         fullscreen = tk.BooleanVar(self.win, value=output['fullscreen'])
         row = dict(collection_settings=deepcopy(output.get('collection_settings')))
         def edit_qr():
@@ -367,6 +403,7 @@ class ProjectionEditor:
             else:
                 row_frame.pack_forget()
             if args:
+                self.refresh_hall_font_defaults()
                 self._schedule_fit()
         combo.bind('<<ComboboxSelected>>', update_options)
         update_options()
@@ -393,6 +430,20 @@ class ProjectionEditor:
         data = layout_from_cards(cards, self.monitors, self.owner.projStyles,
                                  self.original.get('monitor_names', []), self.original['outputs'])
         data['hall_max_rows'] = hall_rows
+        family = self.hall_family.get().strip()
+        size_text = self.hall_font_size.get().strip()
+        default_family, default_size = self.hall_font_defaults
+        typography = {}
+        if family and family != default_family:
+            typography['family'] = family
+        if size_text and size_text != default_size:
+            try:
+                typography['size'] = int(size_text)
+            except ValueError as exc:
+                raise ConfigError('Velikost písma sálu musí být celé číslo.') from exc
+        if typography:
+            data['hall_font'] = typography
+        validate_layout(data, self.owner.projStyles)
         return data
 
     def draw_map(self):

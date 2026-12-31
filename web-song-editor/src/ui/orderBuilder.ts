@@ -1,5 +1,5 @@
 import { presentationLines, type SongDocument } from '../domain/song';
-import { leaves, type Node, type Step } from '../construct/tree';
+import { compactWholeRepeats, leaves, repeatedWholeStep, type Node, type Step } from '../construct/tree';
 
 const names: Record<string, string> = { v: 'Sloka', r: 'Refrén', b: 'Bridge' };
 function name(id: string): string {
@@ -23,7 +23,10 @@ export function orderBuilder(song: SongDocument, variant: Element, tree: Node[],
   const list = element('ol'); list.className = 'order-list'; sequence.append(list);
   function apply(next: Node[], focusIndex?: number) {
     change(next);
-    if (focusIndex !== undefined) document.querySelector<HTMLElement>(`.order-list > li:nth-child(${focusIndex + 1}) .order-handle`)?.focus();
+    if (focusIndex !== undefined && focusIndex >= 0) {
+      const visibleIndex = compactWholeRepeats(next.slice(0, focusIndex + 1)).length;
+      document.querySelector<HTMLElement>(`.order-list > li:nth-child(${visibleIndex}) .order-handle`)?.focus();
+    }
   }
   function move(from: number, to: number) {
     if (to < 0 || to >= tree.length || from === to) return;
@@ -160,8 +163,13 @@ export function orderBuilder(song: SongDocument, variant: Element, tree: Node[],
   let dragged: number | undefined;
   tree.forEach((node, index) => {
     const row = element('li'); row.dataset.index = String(index); row.draggable = true;
-    const text = 'children' in node ? `Skupina · ${node.repeat}×` : name(node.section) + (node.start === undefined ? '' : ` · řádky ${node.start}${node.end ? '–' + node.end : ''}`) + (node.pinned ? ' · připojená' : '');
-    const handle = action('↕ ' + text, () => { if (!('children' in node)) document.querySelector<HTMLTextAreaElement>(`[data-section="${CSS.escape(node.section)}"] textarea`)?.focus(); });
+    const repeated = 'children' in node ? repeatedWholeStep(node) : undefined;
+    const editable = 'children' in node ? repeated : node;
+    const text = 'children' in node ? `${repeated ? name(repeated.section) : 'Skupina'} · ${node.repeat}×`
+      : name(node.section) + (node.start === undefined ? '' : ` · řádky ${node.start}${node.end ? '–' + node.end : ''}`) + (node.pinned ? ' · připojená' : '');
+    const handle = action('↕ ' + text, () => {
+      if (editable) document.querySelector<HTMLTextAreaElement>(`[data-section="${CSS.escape(editable.section)}"] textarea`)?.focus();
+    });
     handle.className = 'order-handle'; handle.setAttribute('aria-description', 'Přetáhněte pro přesun; Alt + šipka nahoru/dolů pro klávesnici. Kliknutím upravíte sdílený text.');
     handle.onkeydown = event => {
       if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(index, index + (event.key === 'ArrowUp' ? -1 : 1)); }
@@ -186,9 +194,19 @@ export function orderBuilder(song: SongDocument, variant: Element, tree: Node[],
     };
     const remove = action('×', () => apply(tree.filter((_, i) => i !== index), Math.min(index, tree.length - 2)));
     remove.setAttribute('aria-label', `Odebrat výskyt ${index + 1}: ${text}`);
-    row.append(handle, remove);
+    row.append(handle);
+    if (repeated && 'children' in node && node.repeat > 1) {
+      const fewer = action('−', () => {
+        const next = [...tree];
+        next[index] = node.repeat === 2 ? repeated : { ...node, repeat: node.repeat - 1 };
+        apply(next, index);
+      });
+      fewer.setAttribute('aria-label', `Odebrat jedno opakování: ${name(repeated.section)}`);
+      row.append(fewer);
+    }
+    row.append(remove);
     if (!('children' in node) && node.start !== undefined) row.append(action('Řádky', () => rowsDialog({ step: node, index })));
-    if ('children' in node) row.append(element('small', 'Skupina z XML se přesouvá jako celek.'));
+    if ('children' in node && !repeated) row.append(element('small', 'Skupina z XML se přesouvá jako celek.'));
     list.append(row);
   });
   if (!tree.length) list.append(element('li', 'Začněte kliknutím na část vlevo.'));
