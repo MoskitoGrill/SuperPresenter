@@ -1,7 +1,7 @@
 name: Web song editor Pages
 on:
   push:
-    branches: [main, master, test]
+    branches: [Sbor]
     paths: ['web-song-editor/**', '.github/workflows/web-song-editor-pages.yml']
   workflow_dispatch:
 permissions:
@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/Sbor'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
