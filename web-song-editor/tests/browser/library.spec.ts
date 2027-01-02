@@ -98,6 +98,7 @@ test('kapelník najde, upraví a vyexportuje vícejazyčnou píseň z knihovny',
   await action('Sloučit Refrén 2 do Refrén 1').click();
   await expect(page.getByLabel('Refrén 2', { exact: true })).toHaveCount(0);
   await action('Uložit do knihovny').click();
+  await action('Uložit změny').click();
   await expect(page.locator('#feedback')).toContainText('revize 2');
 
   await action('Knihovna').click();
@@ -189,6 +190,7 @@ test('kapelník najde, upraví a vyexportuje vícejazyčnou píseň z knihovny',
   await songTitle.fill('Uloženo při odchodu');
   await action('Knihovna').click();
   await unsaved.getByRole('button', { name: 'Uložit a pokračovat' }).click();
+  await action('Uložit změny').click();
   await expect(songTitle).toHaveCount(0);
   await action('Uloženo při odchodu').click();
   await expect(songTitle).toHaveValue('Uloženo při odchodu');

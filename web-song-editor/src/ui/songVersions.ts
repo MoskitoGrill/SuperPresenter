@@ -106,7 +106,8 @@ export async function versionSuggestions(client: LibraryApi, song: SongDocument,
   return library.filter(entry => matches.has(entry.id));
 }
 
-export function versionAssignment(library: SongEntry[], suggestions: SongEntry[], source: SongDocument, allowSeparate: boolean) {
+export function versionAssignment(library: SongEntry[], suggestions: SongEntry[], source: SongDocument,
+  allowSeparate: boolean, preferredFamilyId?: string) {
   return new Promise<{ family: SongEntry; name: string } | 'separate' | undefined>(resolve => {
     const dialog = document.createElement('dialog');
     const heading = document.createElement('h2');
@@ -127,7 +128,8 @@ export function versionAssignment(library: SongEntry[], suggestions: SongEntry[]
     for (const entry of [...roots].sort((a, b) => Number(suggestedRoots.has(b.id)) - Number(suggestedRoots.has(a.id)))) {
       select.append(new Option(entry.title + (entry.versionHint ? ` (${entry.versionHint})` : ''), entry.id));
     }
-    select.value = source.root.getAttribute('song-family') ?? roots.find(entry => suggestedRoots.has(entry.id))?.id ?? '';
+    select.value = preferredFamilyId ?? source.root.getAttribute('song-family')
+      ?? roots.find(entry => suggestedRoots.has(entry.id))?.id ?? '';
     selectLabel.append(select);
     const inputLabel = document.createElement('label');
     inputLabel.append('Název verze');

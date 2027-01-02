@@ -15,6 +15,7 @@ import { textPreferences } from './textPreferences';
 import { chordDisplay } from './chordDisplay';
 import { duplicateSections, mergeSections } from '../domain/mergeSections';
 import { SundayPlanner, type SundayEdit } from './sunday';
+import { needsSaveChoice } from '../domain/songChanges';
 
 const offline = new URLSearchParams(location.search).has('offline');
 const offlineKey = 'superpresenter-song-draft-v1';
@@ -194,7 +195,7 @@ function hasChanges() {
   try { return exportXml(currentSong()) !== savedXml; }
   catch { return true; }
 }
-function askDraft<T>(title: string, message: string, choices: [string, T][]) {
+function askChoice<T>(title: string, message: string, choices: [string, T][]) {
   return new Promise<T | undefined>(resolve => {
     const dialog = el('dialog');
     dialog.className = 'bjb-card';
@@ -233,14 +234,14 @@ async function mayReplace(discardOriginal = false) {
   if (offline) return confirm('Nahrazované koncepty obsahují změny, které nebyly staženy. Zahodit je a pokračovat?');
   if (screen !== 'editor') {
     const name = song.title.trim();
-    const choice = await askDraft('Obnovit koncept po přerušení?', name
+    const choice = await askChoice('Obnovit koncept po přerušení?', name
       ? 'Po přerušení zůstala rozpracovaná píseň „' + name + '“. Chcete pokračovat v úpravách?'
       : 'Po přerušení zůstala rozpracovaná píseň. Chcete pokračovat v úpravách?',
     [['Obnovit koncept', 'restore'], ['Zahodit koncept', 'discard']]);
     if (choice === 'restore') openRecoveredDraft();
     return choice === 'discard' && discardDraft();
   }
-  const choice = await askDraft('Neuložené změny', 'Píseň má neuložené změny. Chcete ji před odchodem uložit?',
+  const choice = await askChoice('Neuložené změny', 'Píseň má neuložené změny. Chcete ji před odchodem uložit?',
     [['Uložit a pokračovat', 'save'], ['Zahodit změny', 'discard']]);
   if (choice === 'discard') return discardDraft();
   if (choice === 'save') return (await saveToLibrary()) === true;
@@ -388,15 +389,44 @@ function renderPortal() {
     error => { count.textContent = libraryError(error); });
   if (libraryNotice && libraryNotice !== 'Načítám knihovnu…') panel.append(button('Načíst znovu', () => void loadLibrary()));
 }
+async function chooseExistingSave(client: LibraryApi, output: SongDocument) {
+  const baseline = savedXml ? importXml(savedXml) : importXml((await client.song(output.id)).xml);
+  if (!needsSaveChoice(baseline, output)) return output;
+  const choice = await askChoice('Jak uložit píseň?', 'Změnil se název nebo obsah písně.', [
+    ['Uložit změny', 'update'],
+    ['Uložit jako novou píseň', 'new'],
+    ['Uložit jako novou verzi', 'version'],
+  ]);
+  if (choice === 'update') return output;
+  if (!choice) return;
+  const fork = output.copy(output.title);
+  for (const attr of ['song-family', 'song-family-title', 'song-version', 'song-version-hint']) {
+    fork.root.removeAttribute(attr);
+  }
+  if (choice === 'new') return fork;
+  const entries = await client.list();
+  const familyId = baseline.root.getAttribute('song-family') ?? baseline.id;
+  const version = await versionAssignment(entries, [], fork, false, familyId);
+  if (!version || version === 'separate') return;
+  setSongVersion(fork, version.family, version.name);
+  return fork;
+}
+
 async function saveToLibrary(action?: HTMLButtonElement, addNext = false) {
   const client = api;
   if (!client || saving) return;
+  let savedCopy = false;
   try {
     let output = currentSong();
     if (!output.title.trim()) throw new Error('Zadejte název písně.');
     saving = true;
     if (action) action.disabled = true;
-    if (!output.root.hasAttribute('song-family') && (revision === 0 || hasChanges())) {
+    if (revision > 0) {
+      app.inert = true;
+      const selected = await chooseExistingSave(client, output);
+      if (!selected) { announce('Ukládání bylo zrušeno.'); return; }
+      output = selected;
+    } else if (!output.root.hasAttribute('song-family')) {
       announce('Hledám podobné písně…');
       app.inert = true;
       const entries = await client.list();
@@ -405,7 +435,7 @@ async function saveToLibrary(action?: HTMLButtonElement, addNext = false) {
         const choice = await versionAssignment(entries, similar, output, true);
         if (!choice) { announce('Ukládání bylo zrušeno.'); return; }
         if (choice !== 'separate') {
-          setSongVersion(choice.family, choice.name);
+          setSongVersion(song, choice.family, choice.name);
           output = currentSong();
         }
       }
@@ -414,14 +444,22 @@ async function saveToLibrary(action?: HTMLButtonElement, addNext = false) {
     const xml = exportXml(output);
     const generation = editGeneration;
     const context = sundayEdit;
-    const order = output.repetitions[workingOrderIndex(output)];
+    const repetition = workingOrderIndex(output);
+    const order = output.repetitions[repetition];
     const arrangement = order?.getAttribute('name') || output.selectedRepetition?.getAttribute('name') || 'default';
-    if (context) app.inert = true;
+    const copied = output.id !== song.id;
+    app.inert = !!context || copied;
     announce('Ukládám do knihovny…');
-    const record = await client.save(output.id, xml, revision);
+    const record = await client.save(output.id, xml, copied ? 0 : revision);
     if (api !== client || editGeneration !== generation) return;
     revision = record.revision;
     savedXml = xml;
+    if (copied) {
+      song = output;
+      repetitionIndex = repetition;
+      resetOrder();
+      savedCopy = true;
+    }
     // Typing may continue while the request is in flight.
     dirty = true;
     try { dirty = exportXml(currentSong()) !== xml; } catch { /* The newer draft can be corrected locally. */ }
@@ -442,14 +480,14 @@ async function saveToLibrary(action?: HTMLButtonElement, addNext = false) {
     if (action) action.disabled = false;
     if (action?.isConnected && sundayEdit) action.focus();
     app.querySelectorAll<HTMLButtonElement>('.save-to-library').forEach(current => { current.disabled = false; });
+    if (savedCopy && screen === 'editor') render();
   }
 }
-function setSongVersion(family: SongEntry, name: string) {
-  song.root.setAttribute('song-family', family.id);
-  song.root.setAttribute('song-family-title', family.title);
-  song.root.setAttribute('song-version', name);
-  song.root.removeAttribute('song-version-hint');
-  dirty = true;
+function setSongVersion(document: SongDocument, family: SongEntry, name: string) {
+  document.root.setAttribute('song-family', family.id);
+  document.root.setAttribute('song-family-title', family.title);
+  document.root.setAttribute('song-version', name);
+  document.root.removeAttribute('song-version-hint');
 }
 
 async function assignSongVersion() {
@@ -461,7 +499,8 @@ async function assignSongVersion() {
     if (editGeneration !== generation || screen !== 'editor' || api !== client) return;
     const choice = await versionAssignment(entries, [], song, false);
     if (choice && choice !== 'separate' && editGeneration === generation && screen === 'editor') {
-      setSongVersion(choice.family, choice.name);
+      setSongVersion(song, choice.family, choice.name);
+      dirty = true;
       render();
     }
   } catch (error) { announce(libraryError(error)); }
