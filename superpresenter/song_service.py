@@ -152,7 +152,8 @@ def playlist_view(db, playlist, state):
     items = db.execute(
         """SELECT i.song_id AS id, i.song_revision AS revision, i.arrangement, r.title,
                   i.snapshot_xml IS NOT NULL AS merged,
-                  coalesce(i.snapshot_xml, r.xml) AS xml
+                  coalesce(i.snapshot_xml, r.xml) AS xml,
+                  EXISTS(SELECT 1 FROM song_versions v WHERE v.family_id = i.song_id) AS is_base
            FROM playlist_items i JOIN song_revisions r
               ON (i.song_id, i.song_revision) = (r.song_id, r.revision)
            WHERE i.playlist_id = ? AND i.version = ? ORDER BY i.position""",
@@ -161,8 +162,15 @@ def playlist_view(db, playlist, state):
     results = []
     for row in items:
         item = dict(row)
-        if item.pop("merged"):
-            item["title"] = ET.fromstring(item["xml"]).get("name", "")
+        if item.pop("is_base"):
+            item["versionLabel"] = "Výchozí"
+        merged = item.pop("merged")
+        if merged or "song-version=" in item["xml"]:
+            root = ET.fromstring(item["xml"])
+            if merged:
+                item["title"] = root.get("name", "")
+            if label := root.get("song-version"):
+                item.update(versionLabel=label, familyTitle=root.get("song-family-title", item["title"]))
         results.append(item)
     band = db.execute("SELECT name FROM bands WHERE id = ?", (playlist["band_id"],)).fetchone()
     event = db.execute("SELECT name FROM playlist_events WHERE sunday = ? AND band_id = ?",
@@ -450,20 +458,23 @@ def search_sections(xml):
 
 def song_catalogue(db, query=""):
     term = search_text(query)
-    if not term:
-        return [dict(row) for row in db.execute(
-            """SELECT song_id AS id, revision, title FROM song_revisions r
-               WHERE revision = (SELECT max(revision) FROM song_revisions WHERE song_id = r.song_id)
-               ORDER BY title COLLATE NOCASE, song_id"""
-        )]
     words = term.split()
-    matches = []
+    matches, entries = [], []
     for row in db.execute(
-        """SELECT song_id AS id, revision, title, xml FROM song_revisions r
-           WHERE revision = (SELECT max(revision) FROM song_revisions WHERE song_id = r.song_id)
-           ORDER BY title COLLATE NOCASE, song_id"""
+        """SELECT r.song_id AS id, r.revision, r.title, r.xml, v.family_id, v.label, v.source_hint
+           FROM song_revisions r LEFT JOIN song_versions v ON v.song_id = r.song_id
+           WHERE r.revision = (SELECT max(revision) FROM song_revisions WHERE song_id = r.song_id)
+           ORDER BY r.title COLLATE NOCASE, r.song_id"""
     ):
-        title = search_text(row["title"])
+        result = {"id": row["id"], "revision": row["revision"], "title": row["title"]}
+        if row["family_id"]:
+            result.update(familyId=row["family_id"], versionLabel=row["label"])
+        if row["source_hint"] and not row["family_id"]:
+            result["versionHint"] = row["source_hint"]
+        entries.append(result)
+        if not term:
+            continue
+        title = search_text(" ".join(filter(None, (row["title"], row["label"], row["source_hint"]))))
         sections = search_sections(row["xml"])
         phrase_match = next((text for text, key in sections if term in key), None)
         text_match = phrase_match or next(
@@ -479,12 +490,16 @@ def song_catalogue(db, query=""):
             rank = 5
         else:
             continue
-        result = {"id": row["id"], "revision": row["revision"], "title": row["title"]}
         if text_match:
-            result["excerpt"] = excerpt(text_match, words, limit=90)
+            result = {**result, "excerpt": excerpt(text_match, words, limit=90)}
         matches.append((rank, result))
+    if not term:
+        return entries
     matches.sort(key=lambda result: result[0])
-    return [song for _, song in matches]
+    found = [song for _, song in matches]
+    ids = {song["id"] for song in found}
+    families = {song.get("familyId", song["id"]) for song in found}
+    return found + [song for song in entries if song["id"] not in ids and song.get("familyId", song["id"]) in families]
 
 
 def dispatch_songbook(db, method, path, scope, query=""):
@@ -563,6 +578,20 @@ def dispatch(db, method, path, query, token, payload, editor_identity=None):
         return {}
     if (method, path) == ("GET", "/api/me"):
         return dict(account)
+    if method == "GET" and account["role"] == "desktop" and path == "/api/library/songs":
+        return [dict(row) for row in db.execute(
+            "SELECT song_id AS id, max(revision) AS revision FROM song_revisions GROUP BY song_id ORDER BY song_id"
+        )]
+    library_song = path.removeprefix("/api/library/songs/")
+    if method == "GET" and account["role"] == "desktop" and SONG_ID.fullmatch(library_song):
+        revision = parse_qs(query).get("revision", [""])[0]
+        if not revision.isdigit() or len(revision) > 15 or int(revision) <= 0:
+            raise ValueError("Invalid song revision.")
+        row = db.execute("""SELECT song_id AS id, revision, title, xml FROM song_revisions
+                            WHERE song_id = ? AND revision = ?""", (library_song, int(revision))).fetchone()
+        if row is None:
+            raise ServiceError(404, "Song not found.")
+        return dict(row)
     if path == "/api/bands" or path.startswith("/api/bands/"):
         require_role(account, "leader")
         if (method, path) == ("GET", "/api/bands"):

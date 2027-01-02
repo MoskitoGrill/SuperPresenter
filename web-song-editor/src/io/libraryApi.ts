@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
-export type SongEntry = { id: string; title: string; revision: number; excerpt?: string };
+export type SongEntry = { id: string; title: string; revision: number; excerpt?: string;
+  familyId?: string; familyTitle?: string; versionLabel?: string; versionHint?: string };
 export type StoredSong = SongEntry & { xml: string };
 export type LiveEvent = { id: string; name: string };
 export type QueueSong = SongEntry & { entry: number };

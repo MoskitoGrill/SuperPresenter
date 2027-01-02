@@ -18,13 +18,15 @@ def event_key(name):
 
 def event_state(db, event, now):
     queue = db.execute(
-        """SELECT q.id AS entry, q.song_id AS id, q.revision, r.title
+        """SELECT q.id AS entry, q.song_id AS id, q.revision, r.title, NULLIF(v.label, '') AS versionLabel
            FROM live_event_queue q JOIN song_revisions r
            ON (q.song_id, q.revision) = (r.song_id, r.revision)
+           LEFT JOIN song_versions v ON v.song_id = q.song_id
            WHERE q.event_id = ? ORDER BY q.id""", (event["id"],),
     )
     return {
-        "id": event["id"], "name": event["name"], "queue": [dict(row) for row in queue],
+        "id": event["id"], "name": event["name"],
+        "queue": [{key: value for key, value in dict(row).items() if value is not None} for row in queue],
         "activeEntry": event["active_entry"], "part": event["part"],
         "controlled": event["lease_until"] > now,
     }

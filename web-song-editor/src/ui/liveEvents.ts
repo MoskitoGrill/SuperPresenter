@@ -1,6 +1,7 @@
 import { LibraryError, liveEventApi, songbookApi, type LiveControl, type LiveEvent,
   type LiveEventState, type QueueSong, type SongEntry } from '../io/libraryApi';
-import { bindSongSearch, songSearchLabel, withSongExcerpt } from './songSearch';
+import { bindSongSearch, songSearchLabel } from './songSearch';
+import { chooseSongVersion, groupSongs, songVersionRows, versionedSongTitle } from './songVersions';
 import { LAST_PART, TITLE_SLIDE, playSong, refreshSongChords, showSong, type PerformanceNavigation, type PerformanceView } from './songPlayback';
 import { eventShare } from './sharing';
 
@@ -197,10 +198,10 @@ async function showRoom(root: HTMLElement, heading: HTMLElement, id: string) {
   const pickerHeader = el('header');
   const pickerActions = el('div');
   pickerActions.className = 'live-picker-actions';
-  let matches: SongEntry[] = [];
+  let matches: ReturnType<typeof groupSongs> = [];
   const random = button('Náhodně', () => {
     const candidate = matches[Math.floor(Math.random() * matches.length)];
-    if (candidate) void openPreview(candidate.id);
+    if (candidate) chooseSongVersion(candidate, entry => void openPreview(entry.id), random);
   });
   random.disabled = true;
   pickerActions.append(random, button('Zavřít výběr', () => catalogue.close()));
@@ -272,7 +273,8 @@ async function showRoom(root: HTMLElement, heading: HTMLElement, id: string) {
       currentBlocks = [];
       return;
     }
-    currentTitle = state.queue.find(item => item.entry === wanted)?.title || 'Píseň';
+    const current = state.queue.find(item => item.entry === wanted);
+    currentTitle = current ? versionedSongTitle(current) : 'Píseň';
     chordKey = state.queue.find(item => item.entry === wanted)?.id;
     currentBlocks = [['Načítám píseň…']];
     showPart();
@@ -336,7 +338,7 @@ async function showRoom(root: HTMLElement, heading: HTMLElement, id: string) {
       const row = el('li');
       const controls = el('div');
       controls.className = 'live-queue-entry';
-      const choice = button(item.title, () => selectSong(item));
+      const choice = button(versionedSongTitle(item), () => selectSong(item));
       choice.disabled = role === 'listener';
       if (selected === item.entry) choice.setAttribute('aria-current', 'true');
       const remove = button('×', async () => {
@@ -437,7 +439,7 @@ async function showRoom(root: HTMLElement, heading: HTMLElement, id: string) {
       const record = await songbookApi.song(songId);
       if (request === previewRequest) {
         showSong(preview, record, record.xml, undefined, true, false);
-        preview.prepend(addToQueue(songId, record.title));
+        preview.prepend(addToQueue(songId, preview.querySelector('h2')?.textContent || record.title));
       }
     } catch (error) {
       if (request === previewRequest) preview.replaceChildren(el('p', (error as Error).message));
@@ -463,15 +465,10 @@ async function showRoom(root: HTMLElement, heading: HTMLElement, id: string) {
 
   function startSongSearch() {
     bindSongSearch(filter, songbookApi.list, (entries, loading) => {
-      matches = entries;
+      matches = groupSongs(entries);
       random.disabled = loading || !matches.length;
       catalogueStatus.textContent = loading ? 'Hledám…' : entries.length ? '' : 'Žádné písně.';
-      results.replaceChildren(...entries.map(item => {
-        const row = el('li');
-        const open = button(item.title, () => void openPreview(item.id));
-        row.append(withSongExcerpt(open, item));
-        return row;
-      }));
+      results.replaceChildren(...songVersionRows(entries, item => void openPreview(item.id)));
     }, error => { catalogueStatus.textContent = (error as Error).message; });
   }
 

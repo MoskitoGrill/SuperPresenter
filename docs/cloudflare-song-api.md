@@ -139,3 +139,18 @@ Pravidla rozsahů a hlaviček popisuje [návod existující služby](web-song-se
 Databázi D1 ani desktopovou adresu při přesunu webu měnit nemusíte.
 Lokální Pythonová služba zůstává k dispozici pro místní vývoj a pro
 přípravu SQLite knihovny před importem do D1.
+
+## Doplnění názvů starších verzí z názvů souborů
+
+Po migraci `009_song_versions.sql` připravte podklady ze stejné složky
+`songs`, z níž vznikla cloudová knihovna:
+
+```powershell
+python scripts/seed_song_version_hints.py songs .song-service/version-hints.sql
+cd cloudflare-song-api
+pnpm exec wrangler d1 execute DB --remote --file ../.song-service/version-hints.sql
+```
+
+Tento import doplní například návrh názvu **Suchdol** podle názvu souboru.
+Písně se spojí až po potvrzení hlavní písně a názvu verze v editoru.
+U existující položky použijte **Přiřadit jako verzi písně** a pak změnu uložte.

@@ -3,6 +3,7 @@ import { presentationLines, type SongDocument } from '../domain/song';
 import type { SongEntry } from '../io/libraryApi';
 import { parseSongXml } from '../xml/songXml';
 import { chordDisplay } from './chordDisplay';
+import { versionedSongTitle } from './songVersions';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   const element = document.createElement(tag);
@@ -16,8 +17,6 @@ function button(text: string, action: () => void) {
   control.onclick = action;
   return control;
 }
-
-function titleOf(entry: SongEntry) { return entry.title || 'Píseň bez názvu'; }
 
 export const TITLE_SLIDE = -1;
 export const LAST_PART = -2;
@@ -165,11 +164,16 @@ const songChordRefresh = new WeakMap<HTMLElement, () => void>();
 export function refreshSongChords(target: HTMLElement) { songChordRefresh.get(target)?.(); }
 
 export function showSong(target: HTMLElement, entry: SongEntry, xml: string, arrangement?: string, focus = false, playback?: SongPlayback | false) {
-  const title = el('h2', titleOf(entry));
+  const song = parseSongXml(xml);
+  const displayTitle = versionedSongTitle({
+    ...entry,
+    familyTitle: entry.familyTitle || song.root.getAttribute('song-family-title') || undefined,
+    versionLabel: entry.versionLabel || song.root.getAttribute('song-version') || undefined,
+  });
+  const title = el('h2', displayTitle);
   title.tabIndex = -1;
   target.replaceChildren(title);
   if (focus) title.focus();
-  const song = parseSongXml(xml);
   if (!song.variants.length) throw new Error('Píseň nemá dostupný text.');
   const language = el('select');
   song.variants.forEach((variant, index) => {
@@ -187,8 +191,8 @@ export function showSong(target: HTMLElement, entry: SongEntry, xml: string, arr
   const chords = chordDisplay(draw);
   songChordRefresh.set(target, () => { chords.refresh(); draw(); });
   const play = button('▶ Přehrát', () => {
-    if (playback) playback.open(titleOf(entry), slides, play);
-    else playSong(titleOf(entry), slides, play, { chordKey: entry.id }, () => refreshSongChords(target));
+    if (playback) playback.open(displayTitle, slides, play);
+    else playSong(displayTitle, slides, play, { chordKey: entry.id }, () => refreshSongChords(target));
   });
   let active: number | null = null;
   function setPart(part: number | null) {
@@ -226,7 +230,7 @@ export function showSong(target: HTMLElement, entry: SongEntry, xml: string, arr
     chords.setSong(paragraphs.map(paragraph => paragraph.text), entry.id);
     draw();
     play.disabled = slides.length === 0;
-    if (playback) playback.changed(titleOf(entry), slides);
+    if (playback) playback.changed(displayTitle, slides);
     setPart(active);
   };
   if (song.variants.length > 1) {

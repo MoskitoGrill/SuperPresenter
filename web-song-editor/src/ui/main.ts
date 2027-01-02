@@ -9,7 +9,8 @@ import './style.css';
 import { orderBuilder } from './orderBuilder';
 import { saveNamedOrder } from './namedOrder';
 import { playlistLink, apiBase, bandArrangement, defaultBand, LibraryApi, LibraryError, type Account, type SongEntry } from '../io/libraryApi';
-import { bindSongSearch, songSearchLabel, withSongExcerpt } from './songSearch';
+import { bindSongSearch, songSearchLabel } from './songSearch';
+import { legacyVersionHint, songVersionRows, versionAssignment, versionSuggestions } from './songVersions';
 import { textPreferences } from './textPreferences';
 import { chordDisplay } from './chordDisplay';
 import { duplicateSections, mergeSections } from '../domain/mergeSections';
@@ -25,6 +26,7 @@ let revision = 0, hasDraft = false, saving = false, editGeneration = 0;
 let libraryEntries: SongEntry[] = [], libraryNotice = '', libraryQuery = '', libraryRequest = 0;
 function emptySong() { const song = newSong(); song.selectedRepetition.textContent = ''; return song; }
 let song = emptySong(), dirty = offline, variantIndex = 0, repetitionIndex = 0;
+let savedXml: string | undefined;
 let orderDraft!: Element, orderName = '';
 function displayedOrderName(order?: Element) {
   const name = order?.getAttribute('name');
@@ -71,29 +73,32 @@ function announce(message: string) {
   feedback = message;
   const area = document.querySelector('#feedback'); if (area) area.textContent = message;
 }
+function draftSnapshot() {
+  const xml = (s: SongDocument) => new XMLSerializer().serializeToString(s.root).replace(/\r/g, '&#13;');
+  return {
+    version: 1, title: song.title, xml: xml(song), dirty, savedXml, revision, variantIndex, repetitionIndex, lineSelections,
+    orderName, orderDraftGuide: orderDraft.textContent,
+    sundayEdit,
+    original: original && { xml: xml(original.song), dirty: original.dirty },
+  };
+}
 function persist() {
   if (recoveryFailed) return;
   try {
-    const xml = (s: SongDocument) => new XMLSerializer().serializeToString(s.root).replace(/\r/g, '&#13;');
-    const draft = {
-      version: 1, xml: xml(song), dirty, revision, variantIndex, repetitionIndex, lineSelections,
-      orderName, orderDraftGuide: orderDraft.textContent,
-      sundayEdit,
-      original: original && { xml: xml(original.song), dirty: original.dirty },
-    };
-    localStorage.setItem(storageKey, JSON.stringify(draft));
+    localStorage.setItem(storageKey, JSON.stringify(draftSnapshot()));
     hasDraft = true;
     storageMessage = '';
   } catch { storageMessage = 'Místní obnova není dostupná (úložiště je plné nebo zakázané). Stáhněte XML.'; }
 }
-function restoreDraft() {
+function restoreDraft(snapshot?: string) {
   song = emptySong(); dirty = offline; revision = 0; variantIndex = 0; repetitionIndex = 0;
+  savedXml = undefined;
   original = undefined; lineSelections = []; feedback = ''; storageMessage = '';
   sundayEdit = undefined;
   hasDraft = recoveryFailed = false;
   resetOrder();
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = snapshot ?? localStorage.getItem(storageKey);
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (saved.version !== 1) throw new Error('Neznámá verze konceptu');
@@ -120,6 +125,8 @@ function restoreDraft() {
     if (typeof saved.orderName === 'string' && typeof saved.orderDraftGuide === 'string' && saved.orderDraftGuide.length <= 16384) {
       orderName = saved.orderName; orderDraft.textContent = saved.orderDraftGuide;
     }
+    if (typeof saved.savedXml === 'string') savedXml = saved.savedXml;
+    else if (!dirty) rememberSavedSong();
     hasDraft = true;
   } catch {
     hasDraft = recoveryFailed = true;
@@ -136,7 +143,7 @@ const screenSwitch = document.querySelector<HTMLButtonElement>('.bjb-screen-swit
 screenSwitch.onclick = () => {
   if (!account || saving) return;
   if (screen === 'sunday') void loadLibrary();
-  else openScreen('sunday');
+  else if (mayLeaveEditor()) openScreen('sunday');
 };
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   const e = document.createElement(tag); e.textContent = text; return e;
@@ -157,11 +164,66 @@ function field(caption: string, value: string, change: (value: string) => void, 
   input.value = value; input.oninput = () => { change(input.value); dirty = true; status(); preview(); };
   label.append(input); return label;
 }
+function rememberSavedSong() {
+  try { savedXml = exportXml(currentSong()); }
+  catch { savedXml = undefined; }
+}
+function hasChanges() {
+  if (!dirty) return false;
+  if (revision === 0 && !song.title.trim()
+    && !song.variants.some(variant => song.sections(variant).some(section => section.textContent?.trim()))) return false;
+  if (savedXml === undefined) return true;
+  try { return exportXml(currentSong()) !== savedXml; }
+  catch { return true; }
+}
 function mayReplace(discardOriginal = false) {
   if (saving) { announce('Počkejte na dokončení ukládání.'); return false; }
-  return !(dirty || (discardOriginal && original?.dirty)) || confirm(offline
-    ? 'Nahrazované koncepty obsahují změny, které nebyly staženy. Zahodit je a pokračovat?'
-    : 'Nahrazovaný koncept obsahuje neuložené změny. Zahodit je a pokračovat?');
+  if (!(hasChanges() || (discardOriginal && original?.dirty))) return true;
+  if (offline) return confirm('Nahrazované koncepty obsahují změny, které nebyly staženy. Zahodit je a pokračovat?');
+  if (!confirm('Otevřít jinou píseň? Rozpracovanou píseň potom najdeš v Uložených konceptech.')) return false;
+  return archiveDraft();
+}
+function archiveDraft() {
+  try {
+    const key = `${storageKey}:saved-draft:${song.id}:${sundayEdit?.date ?? 'library'}`;
+    localStorage.setItem(key, JSON.stringify(draftSnapshot()));
+    return true;
+  } catch {
+    const message = 'Koncept se nepodařilo uložit. Zůstaň u rozpracované písně a stáhni ji jako XML.';
+    if (screen === 'editor') announce(message);
+    else alert(message);
+    return false;
+  }
+}
+function appendArchivedDrafts(panel: HTMLElement) {
+  const list = el('details');
+  const prefix = storageKey + ':saved-draft:';
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      try {
+        const draft = JSON.parse(raw);
+        if (typeof draft.xml !== 'string' || draft.version !== 1) continue;
+        const title = typeof draft.title === 'string' && draft.title.trim() ? draft.title : 'Píseň bez názvu';
+        const date = draft.sundayEdit?.date;
+        list.append(button(date ? `${title} · ${date}` : title, () => {
+          if (saving || (hasChanges() && !archiveDraft())) return;
+          importXml(draft.xml);
+          restoreDraft(raw);
+          if (sundayEdit?.position === null) sundayEdit.resumed = true;
+          persist();
+          if (!recoveryFailed && !storageMessage && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+          openScreen('editor');
+        }));
+      } catch { /* Leave an unreadable stored draft intact. */ }
+    }
+  } catch { return; }
+  if (!list.childElementCount) return;
+  list.prepend(el('summary', 'Uložené koncepty'));
+  panel.append(list);
 }
 function replace(next: SongDocument, changed: boolean, baseRevision = 0, template?: File) {
   editGeneration++;
@@ -177,7 +239,14 @@ function replace(next: SongDocument, changed: boolean, baseRevision = 0, templat
     }
     order ??= defaultOrder;
   }
-  variantIndex = 0; repetitionIndex = order ? song.repetitions.indexOf(order) : -1; resetOrder(); render(template);
+  variantIndex = 0; repetitionIndex = order ? song.repetitions.indexOf(order) : -1; resetOrder();
+  savedXml = undefined;
+  if (!changed) rememberSavedSong();
+  render(template);
+}
+function mayLeaveEditor() {
+  return screen !== 'editor' || !(hasChanges() || original?.dirty)
+    || confirm('Píseň má neuložené změny. Chcete odejít z editoru? Koncept zůstane v tomto prohlížeči.');
 }
 function openScreen(next: Screen, document?: SongDocument, baseRevision = 0, context?: SundayEdit, template?: File) {
   screen = next;
@@ -228,6 +297,7 @@ function sameTitle(a: string, b: string) {
   return a.normalize('NFC').trim().toLocaleLowerCase('cs') === b.normalize('NFC').trim().toLocaleLowerCase('cs');
 }
 async function loadLibrary() {
+  if (saving || !mayLeaveEditor()) return;
   const client = api!;
   const request = ++libraryRequest;
   libraryEntries = []; libraryNotice = 'Načítám knihovnu…';
@@ -258,6 +328,10 @@ function renderPortal() {
     return;
   }
   if (screen === 'sunday') {
+    if (hasChanges()) {
+      panel.append(button('Pokračovat v konceptu', () => openScreen('editor')));
+    }
+    appendArchivedDrafts(panel);
     const planner = el('div');
     planner.className = 'sunday-planner';
     panel.append(planner); sunday?.mount(planner);
@@ -266,26 +340,21 @@ function renderPortal() {
   panel.append(button('Nová píseň', () => {
     if (mayReplace(true)) openScreen('editor', emptySong());
   }));
-  if (hasDraft) panel.append(button(dirty || recoveryFailed ? 'Pokračovat v konceptu' : 'Vrátit se k otevřené písni', () => openScreen('editor')));
+  if (hasDraft) panel.append(button(hasChanges() || recoveryFailed ? 'Pokračovat v konceptu' : 'Vrátit se k otevřené písni', () => openScreen('editor')));
+  appendArchivedDrafts(panel);
   const filterLabel = el('label', songSearchLabel), filter = el('input');
   filter.type = 'search'; filter.value = libraryQuery; filterLabel.append(filter);
   const results = el('ul'); results.className = 'library-results';
   const count = Object.assign(el('p'), { role: 'status' });
   const updateResults = (matches: SongEntry[], loading: boolean) => {
-    results.replaceChildren(...matches.map(entry => {
-      const row = el('li');
-      const action = button(entry.title || 'Píseň bez názvu', () => {
-        action.disabled = true;
-        const client = api!;
-        void client.song(entry.id).then(record => {
-          if (!action.isConnected || api !== client || !mayReplace(true)) return;
-          const next = importXml(record.xml);
-          openScreen('editor', next, record.revision);
-        }).catch(error => {
-          if (action.isConnected) notice.textContent = libraryError(error);
-        }).finally(() => { action.disabled = false; });
+    results.replaceChildren(...songVersionRows(matches, entry => {
+      const client = api!;
+      void client.song(entry.id).then(record => {
+        if (!results.isConnected || api !== client || !mayReplace(true)) return;
+        openScreen('editor', importXml(record.xml), record.revision);
+      }).catch(error => {
+        if (results.isConnected) notice.textContent = libraryError(error);
       });
-      row.append(withSongExcerpt(action, entry)); return row;
     }));
     count.textContent = libraryNotice ? '' : loading ? 'Hledám…' : matches.length ? `Písní: ${matches.length}` : 'Žádné písně.';
   };
@@ -300,19 +369,35 @@ async function saveToLibrary(action: HTMLButtonElement, addNext = false) {
   const client = api;
   if (!client || saving) return;
   try {
-    const output = currentSong();
+    let output = currentSong();
     if (!output.title.trim()) throw new Error('Zadejte název písně.');
+    saving = true; action.disabled = true;
+    if (!output.root.hasAttribute('song-family') && (revision === 0 || hasChanges())) {
+      announce('Hledám podobné písně…');
+      app.inert = true;
+      const entries = await client.list();
+      const similar = await versionSuggestions(client, output, entries);
+      if (similar.length) {
+        const choice = await versionAssignment(entries, similar, output, true);
+        if (!choice) { announce('Ukládání bylo zrušeno.'); return; }
+        if (choice !== 'separate') {
+          setSongVersion(choice.family, choice.name);
+          output = currentSong();
+        }
+      }
+      app.inert = false;
+    }
     const xml = exportXml(output);
     const generation = editGeneration;
     const context = sundayEdit;
     const order = output.repetitions[workingOrderIndex(output)];
     const arrangement = order?.getAttribute('name') || output.selectedRepetition?.getAttribute('name') || 'default';
-    saving = true; action.disabled = true;
     if (context) app.inert = true;
     announce('Ukládám do knihovny…');
     const record = await client.save(output.id, xml, revision);
     if (api !== client || editGeneration !== generation) return;
     revision = record.revision;
+    savedXml = xml;
     // Typing may continue while the request is in flight.
     dirty = true;
     try { dirty = exportXml(currentSong()) !== xml; } catch { /* The newer draft can be corrected locally. */ }
@@ -332,6 +417,28 @@ async function saveToLibrary(action: HTMLButtonElement, addNext = false) {
     if (action.isConnected && sundayEdit) action.focus();
     app.querySelectorAll<HTMLButtonElement>('.save-to-library').forEach(current => { current.disabled = false; });
   }
+}
+function setSongVersion(family: SongEntry, name: string) {
+  song.root.setAttribute('song-family', family.id);
+  song.root.setAttribute('song-family-title', family.title);
+  song.root.setAttribute('song-version', name);
+  song.root.removeAttribute('song-version-hint');
+  dirty = true;
+}
+
+async function assignSongVersion() {
+  const client = api;
+  if (!client || saving) return;
+  const generation = editGeneration;
+  try {
+    const entries = await client.list();
+    if (editGeneration !== generation || screen !== 'editor' || api !== client) return;
+    const choice = await versionAssignment(entries, [], song, false);
+    if (choice && choice !== 'separate' && editGeneration === generation && screen === 'editor') {
+      setSongVersion(choice.family, choice.name);
+      render();
+    }
+  } catch (error) { announce(libraryError(error)); }
 }
 function status() {
   persist();
@@ -411,7 +518,7 @@ function render(template?: File) {
     const next = button('Uložit a přidat další', () => void saveToLibrary(next, true), saving);
     save.className = next.className = 'save-to-library';
     nav.append(button('Zpět k playlistu', () => {
-      if (!saving && sunday && sundayEdit) {
+      if (!saving && sunday && sundayEdit && mayLeaveEditor()) {
         sunday.date = sundayEdit.date;
         openScreen('sunday');
       }
@@ -427,12 +534,18 @@ function render(template?: File) {
     nav.append(button('Knihovna', () => void loadLibrary()), save);
   }
   if (!sundayEdit) nav.append(button('Nová píseň', () => { if (mayReplace(true)) { original = undefined; replace(emptySong(), offline); } }));
+  if (account) {
+    const version = song.root.getAttribute('song-version');
+    nav.append(button(version ? `Verze písně: ${version}` : 'Přiřadit jako verzi písně', () => void assignSongVersion(), saving));
+  }
   const file = el('input'); file.type = 'file'; file.accept = '.xml,application/xml,text/xml'; file.setAttribute('aria-label', 'Otevřít XML');
   file.onchange = async () => {
     const selected = file.files?.[0]; file.value = ''; if (!selected) return;
     try {
       // Parsing is transactional: invalid input never replaces the current draft.
       const next = await openFile(selected);
+      const hint = legacyVersionHint(selected.name);
+      if (hint && !next.root.hasAttribute('song-version')) next.root.setAttribute('song-version-hint', hint);
       let baseRevision = 0;
       if (api) {
         const entries = await api.list();
@@ -465,7 +578,7 @@ function render(template?: File) {
     if (warnings.length && !confirm('XML zachová problematická pořadí; jejich přehrání nemusí fungovat.\n' + warnings.join('\n') + '\nStáhnout beze změny těchto pořadí?')) return;
     download(exportXml(output), song.title);
     if (offline) {
-      song = output; repetitionIndex = song.repetitions.indexOf(song.selectedRepetition); resetOrder(); dirty = false; render();
+      song = output; repetitionIndex = song.repetitions.indexOf(song.selectedRepetition); resetOrder(); dirty = false; rememberSavedSong(); render();
     }
     announce('XML předáno prohlížeči ke stažení. Původní soubor na disku se nezměnil.');
     app.querySelector<HTMLElement>('.export-menu > summary')?.focus({ preventScroll: true });
@@ -783,7 +896,12 @@ function arrange(expanded: Map<string, boolean>) {
     next?.focus({ preventScroll: true });
   }
 }
-window.addEventListener('beforeunload', event => { if (dirty || original?.dirty) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', event => {
+  if (screen === 'editor' && (hasChanges() || original?.dirty)) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
 document.addEventListener('click', event => {
   app.querySelectorAll<HTMLDetailsElement>('.template-menu').forEach(menu => {
     if (menu.open && event.target instanceof globalThis.Node && !menu.contains(event.target)) menu.open = false;

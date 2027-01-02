@@ -22,7 +22,6 @@ test('Word DOCX template, real Word-saved input, selected language export and sa
   await expect(preview).toContainText('Upravený český refrén ve Wordu');
   await expect(preview).toContainText('styly a rozložení stránek se nepřenášejí');
   await expect(page.getByLabel('Název písně', { exact: true })).toHaveValue('');
-  page.once('dialog', d => d.accept());
   await preview.getByRole('button', { name: 'Importovat jako novou píseň', exact: true }).click();
   const id = (await page.locator('#app').getAttribute('data-song-id'))!;
   page.once('dialog', d => d.accept('ukrajinština'));

@@ -15,10 +15,11 @@ test('plain TXT, empty template, title collision and safe language-only update',
   const preview = page.getByRole('region', { name: 'Náhled importu TXT', exact: true });
   await expect(preview).toContainText('v1 → r1 → v2 → r1');
   await expect(page.getByLabel('Cíl importu TXT')).toHaveCount(0);
+  await page.getByLabel('Název písně', { exact: true }).fill('Původní koncept');
   page.once('dialog', d => d.dismiss());
   await page.getByRole('button', { name: 'Importovat jako novou píseň', exact: true }).click();
-  await expect(page.getByLabel('Název písně', { exact: true })).toHaveValue('');
-  page.once('dialog', d => d.accept());
+  await expect(page.getByLabel('Název písně', { exact: true })).toHaveValue('Původní koncept');
+  await page.getByLabel('Název písně', { exact: true }).clear();
   await page.getByRole('button', { name: 'Importovat jako novou píseň', exact: true }).click();
   const id = (await page.locator('#app').getAttribute('data-song-id'))!;
   page.once('dialog', d => d.accept('ukrajinština'));

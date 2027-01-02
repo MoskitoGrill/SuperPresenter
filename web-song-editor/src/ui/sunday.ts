@@ -1,11 +1,12 @@
 import { defaultBand, LibraryError, type Band, type Decision, type LibraryApi, type Playlist, type PlaylistEvent, type PlaylistItem, type PlaylistMove, type PlaylistReviews, type PlaylistSlot, type ReviewChange, type StoredSong } from '../io/libraryApi';
 import { adjacentDates, dateLabel, dateValue, isSunday, shiftDate } from './playlistDates';
-import { bindSongSearch, songSearchLabel, withSongExcerpt } from './songSearch';
+import { bindSongSearch, songSearchLabel } from './songSearch';
+import { songVersionRows, versionedSongTitle } from './songVersions';
 import { templateFileTypes } from '../io/files';
 
 export type SundayEdit = {
   date: string; version: number; position: number | null; band: Band;
-  playlistId?: string | null; confirmedVersion?: number; arrangement?: string;
+  playlistId?: string | null; confirmedVersion?: number; arrangement?: string; resumed?: boolean;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
@@ -72,16 +73,19 @@ export class SundayPlanner {
 
   async attach(context: SundayEdit, item: PlaylistItem, addNext: boolean) {
     const draft = await this.api.playlist(context.date, true, context.band.id);
-    if ((draft?.version ?? 0) !== context.version ||
-        (context.playlistId !== undefined && (draft?.id ?? null) !== context.playlistId)) {
+    const resumedAppend = context.resumed && context.position === null;
+    const wrongPlaylist = resumedAppend
+      ? !!context.playlistId && draft?.id !== context.playlistId
+      : context.playlistId !== undefined && (draft?.id ?? null) !== context.playlistId;
+    if (wrongPlaylist || (!resumedAppend && (draft?.version ?? 0) !== context.version)) {
       throw new LibraryError(409, 'Píseň je uložena v knihovně. Playlist se mezitím změnil. Vraťte se k playlistu a vyberte píseň znovu.');
     }
     const items: PlaylistItem[] = [...(draft?.items ?? [])];
     if (context.position === null) items.push(item);
     else items[context.position] = item;
-    const confirmedVersion = context.confirmedVersion
+    const confirmedVersion = (resumedAppend ? undefined : context.confirmedVersion)
       ?? (await this.api.playlist(context.date, false, context.band.id))?.version ?? 0;
-    const published = await this.api.savePlaylist(context.date, context.version, items, context.band.id,
+    const published = await this.api.savePlaylist(context.date, draft?.version ?? 0, items, context.band.id,
       draft?.id ?? null, confirmedVersion);
     if (published.sourceDraft == null) {
       throw new Error('Změna je uložená v návrhu. Potvrďte playlist ručně a pro automatické potvrzení aktualizujte a restartujte službu.');
@@ -135,18 +139,33 @@ export class SundayPlanner {
   }
 
   private modify(position: number, delta?: number) {
+    if (this.busy) return;
     const draft = this.draft!;
     const confirmedVersion = this.confirmed?.version ?? 0;
     const positions = draft.items.map((_, index) => index);
     positions.splice(position, 1);
     if (delta !== undefined) positions.splice(position + delta, 0, position);
+    const items = positions.map(index => draft.items[index]);
+    this.draft = { ...draft, items };
     void this.run(async () => {
-      const published = await this.api.savePlaylist(this.date, draft.version,
-        positions.map(index => draft.items[index]), defaultBand.id, draft.id, confirmedVersion, positions);
-      await this.reload();
+      let published: Playlist;
+      try {
+        published = await this.api.savePlaylist(this.date, draft.version,
+          items, defaultBand.id, draft.id, confirmedVersion, positions);
+      } catch (error) {
+        this.draft = draft;
+        throw error;
+      }
       if (published.sourceDraft == null) {
+        this.draft = published;
         throw new Error('Změna je uložená v návrhu. Potvrďte playlist ručně a pro automatické potvrzení aktualizujte a restartujte službu.');
       }
+      this.draft = { ...draft, version: published.sourceDraft, items };
+      this.confirmed = published;
+      this.reviews = undefined;
+      const reviews = await this.api.reviews(published.id);
+      if (reviews.version === published.version) this.reviews = reviews;
+      else await this.reload();
     }, 'Playlist uložen a potvrzen.');
   }
 
@@ -372,7 +391,7 @@ export class SundayPlanner {
     rows.className = 'sunday-song-list';
     draft?.items.forEach((item, index) => {
       const row = el('li');
-      row.append(this.button(item.title, () => this.choose(item.id, index)),
+      row.append(this.button(versionedSongTitle(item), () => this.choose(item.id, index)),
         this.button('Nahoru', () => this.modify(index, -1), index === 0),
         this.button('Dolů', () => this.modify(index, 1), index === draft.items.length - 1),
         this.button('Odebrat', () => this.modify(index)));
@@ -443,11 +462,7 @@ export class SundayPlanner {
     root.append(picker);
     bindSongSearch(search, term => this.api.list(term), (entries, loading) => {
       notice.textContent = loading ? 'Hledám…' : entries.length ? '' : 'Žádné písně.';
-      results.replaceChildren(...entries.map(entry => {
-        const row = el('li');
-        row.append(withSongExcerpt(this.button(entry.title || 'Píseň bez názvu', () => this.choose(entry.id, null)), entry));
-        return row;
-      }));
+      results.replaceChildren(...songVersionRows(entries, entry => this.choose(entry.id, null)));
     }, error => { notice.textContent = this.error(error); });
     search.focus();
   }

@@ -9,6 +9,7 @@ from superpresenter.ui.scrollbars import Scrollbar
 from superpresenter.ui.mousewheel import bind_widget_wheel
 
 from superpresenter.services.song_search import SongSearch
+from superpresenter.services.sunday_playlist import SundayError
 from superpresenter.windows_shell import style_title_bar
 
 logger = logging.getLogger(__name__)
@@ -50,9 +51,11 @@ class SongSearchWindow:
         self.entry = tk.Entry(self.toolbar, textvariable=self.query)
         self.entry.grid(row=0, column=0, sticky='ew', padx=10, pady=10)
         self.browse_button = tk.Button(self.toolbar, text='+', width=3, command=self.browse_files)
-        self.browse_button.grid(row=0, column=2, sticky='e', padx=(0, 10), pady=10)
+        self.browse_button.grid(row=0, column=3, sticky='e', padx=(0, 10), pady=10)
+        self.library_button = tk.Button(self.toolbar, text='Stáhnout knihovnu', command=self.download_library)
+        self.library_button.grid(row=0, column=1, sticky='e', padx=(0, 4), pady=10)
         self.sunday_button = tk.Button(self.toolbar, text='Chvály na neděli', command=gui.sunday_sync.manual)
-        self.sunday_button.grid(row=0, column=1, sticky='e', padx=(0, 4), pady=10)
+        self.sunday_button.grid(row=0, column=2, sticky='e', padx=(0, 4), pady=10)
         self.tree = ttk.Treeview(self.win, columns=('title', 'snippet'), show='headings')
         for key, label, width in [('title', 'Název písně', 240), ('snippet', 'Úryvek', 610)]:
             self.tree.heading(key, text=label)
@@ -66,6 +69,8 @@ class SongSearchWindow:
         self.status.grid(row=2, column=0, sticky='w', padx=10, pady=10)
         self.sunday_status = tk.Label(self.win, wraplength=800, justify='left')
         self.sunday_status.grid(row=5, column=0, columnspan=2, sticky='w', padx=10, pady=(0, 10))
+        self.library_message = tk.Label(self.win, justify='left', wraplength=800)
+        self.library_message.grid(row=6, column=0, columnspan=2, sticky='w', padx=10)
         self.update_sunday_status()
         self.add_button = tk.Button(self.win, text='Přidat', command=self.add, state='disabled')
         self.add_button.grid(row=4, column=0, sticky='e', padx=10, pady=(0, 10))
@@ -76,7 +81,9 @@ class SongSearchWindow:
         self.ready = False
         self.search_index = SongSearch(Path(gui.dir) / 'songs')
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='song-search')
-        self.future = self.executor.submit(self.search_index.rebuild)
+        self.initial_index = True
+        self.future = self.executor.submit(self.index_local_library)
+        self.library_button.configure(state='disabled')
         self.query.trace_add('write', self.schedule)
         self.entry.bind('<Return>', self.search)
         self.tree.bind('<Double-1>', self.add)
@@ -91,6 +98,31 @@ class SongSearchWindow:
         # Shared-state mutations must reach the global projection safety handler.
         self.gui.addSource()
         self.search()  # Refresh playlist marks after the existing file picker.
+
+    def rebuild_library(self, manual=False):
+        library = self.gui.sunday_sync.library
+        message = ''
+        try:
+            count = library.sync_song_library()
+            message = f'Stažené nové nebo změněné písně: {count}.' if count else 'Knihovna je aktuální.'
+        except SundayError as error:
+            if manual:
+                message = str(error)
+        self.index_local_library()
+        return message
+
+    def index_local_library(self):
+        self.search_index.extra_paths = self.gui.sunday_sync.library.cached_song_paths()
+        self.search_index.rebuild()
+        return ''
+
+    def download_library(self):
+        if not self.future.done():
+            return
+        self.library_button.configure(state='disabled')
+        self.library_message.configure(text='Kontroluju webovou knihovnu…')
+        self.future = self.executor.submit(self.rebuild_library, True)
+        self.check_index()
 
     def update_sunday_status(self):
         sync = self.gui.sunday_sync
@@ -112,6 +144,8 @@ class SongSearchWindow:
                               font=gui.sourceTitleEntry.cget('font'))
         self.sunday_status.configure(background=background, foreground=foreground,
                                      font=gui.sourceTitleEntry.cget('font'))
+        self.library_message.configure(background=background, foreground=foreground,
+                                       font=gui.sourceTitleEntry.cget('font'))
         self.entry.configure(**{key: gui.sourceTitleEntry.cget(key) for key in
                                ('background', 'foreground', 'font', 'selectbackground',
                                 'selectforeground', 'insertbackground', 'relief')})
@@ -121,9 +155,10 @@ class SongSearchWindow:
         self.browse_button.configure(**{key: gui.openSource.cget(key) for key in
                                        ('background', 'foreground', 'font', 'activebackground',
                                         'activeforeground', 'relief', 'borderwidth')})
-        self.sunday_button.configure(**{key: self.browse_button.cget(key) for key in
-                                       ('background', 'foreground', 'font', 'activebackground',
-                                        'activeforeground', 'relief', 'borderwidth')})
+        for button in (self.sunday_button, self.library_button):
+            button.configure(**{key: self.browse_button.cget(key) for key in
+                                ('background', 'foreground', 'font', 'activebackground',
+                                 'activeforeground', 'relief', 'borderwidth')})
         style = ttk.Style(self.win)
         name = 'SongSearch.Treeview'
         style.configure(name, background=surface, fieldbackground=surface,
@@ -154,14 +189,23 @@ class SongSearchWindow:
             self.poll = self.win.after(50, self.check_index)
             return
         try:
-            self.future.result()
+            self.library_message.configure(text=self.future.result())
             self.ready = True
             self.search()
         except Exception:
             logger.exception('Song search indexing failed')
             self.status.configure(text='Knihovnu nelze načíst. Podrobnosti jsou v logu.')
         finally:
-            self.executor.shutdown(wait=False)
+            self.library_button.configure(state='normal')
+        if self.initial_index:
+            self.initial_index = False
+            try:
+                self.gui.sunday_sync.library.configuration()
+            except SundayError:
+                return
+            self.library_button.configure(state='disabled')
+            self.future = self.executor.submit(self.rebuild_library)
+            self.poll = self.win.after(50, self.check_index)
 
     def schedule(self, *_):
         if self.pending is not None:

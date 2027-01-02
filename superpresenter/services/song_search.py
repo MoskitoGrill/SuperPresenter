@@ -1,11 +1,14 @@
 """Lazy, in-memory song search using the shared repository; no GUI dependencies."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import hashlib
 import logging
 import re
 from pathlib import Path
 import unicodedata
+import uuid
 
 from superpresenter.services.song_repository import SongRepository, SongRepositoryError
+from superpresenter.services.song_versions import versioned_title
 
 logger = logging.getLogger(__name__)
 
@@ -85,32 +88,56 @@ def excerpt(text, words, limit=150):
 
 
 class SongSearch:
-    def __init__(self, root, repository=None):
+    def __init__(self, root, repository=None, extra_paths=()):
         self.root = Path(root)
         self.repository = repository or SongRepository()
         self.songs = []
         self.failures = []
+        self.extra_paths = extra_paths
 
     def rebuild(self):
         songs, failures = [], []
-        if not self.root.is_dir():
+        family_ids, base_ids = set(), {}
+        if not self.root.is_dir() and not self.extra_paths:
             raise OSError(f'Složka písní není dostupná: {self.root}')
-        for path in sorted(self.root.rglob('*'), key=lambda p: str(p).casefold()):
+        extra = set(self.extra_paths)
+        remote_ids = set()
+        local = sorted(self.root.rglob('*'), key=lambda p: str(p).casefold())
+        for path in [*self.extra_paths, *local]:
             if not path.is_file() or path.suffix.lower() != '.xml' or path.name == '.xml':
                 continue
             try:
                 song = self.repository.load(path)
                 if not song.title.strip():
                     raise ValueError('Prázdný název písně')
-                fields = [('Název', song.title, 2), ('Soubor', path.name, 3)]
+                identifier = song.attributes.get("song-id", "").lower()
+                if path in extra:
+                    remote_ids.add(identifier)
+                elif not identifier and path.parent == self.root:
+                    seed = hashlib.sha256(f"superpresenter:songs:{path.name}".encode()).digest()
+                    identifier = str(uuid.UUID(bytes=seed[:16], version=4))
+                if path not in extra and identifier in remote_ids:
+                    continue
+                title = versioned_title(song, path.name)
+                if family := song.attributes.get("song-family"):
+                    family_ids.add(family)
+                elif identifier:
+                    base_ids[len(songs)] = identifier
+                fields = [('Název', title, 2), ('Soubor', path.name, 3)]
                 fields.extend((f'{variant.name} / {section.identifier}', '\n'.join(section.lines), 4)
                               for variant in song.variants for section in variant.sections)
-                songs.append(IndexedSong(path.resolve(), song.title, tuple(
+                songs.append(IndexedSong(path.resolve(), title, tuple(
                     SearchField(location, text, normalize(text), rank)
                     for location, text, rank in fields)))
             except (SongRepositoryError, OSError, ValueError) as exc:
                 failures.append(path)
                 logger.warning('Nelze indexovat píseň %s: %s', path, exc)
+        for index, identifier in base_ids.items():
+            if identifier in family_ids:
+                entry = songs[index]
+                title = f"{entry.title} (Výchozí)"
+                songs[index] = replace(entry, title=title,
+                    fields=(SearchField("Název", title, normalize(title), 2), *entry.fields[1:]))
         self.songs, self.failures = songs, failures
 
     def search(self, query):

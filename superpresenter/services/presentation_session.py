@@ -679,6 +679,7 @@ class WidgetSource(_LegacyWidgetSource):
     def __init__(self, path, song=None):
         super().__init__(path)
         self.load_warning = None
+        self.default_version = False
         self.song = deepcopy(song) if song is not None else None
         if self.song is None:
             try:
@@ -715,7 +716,8 @@ class WidgetSource(_LegacyWidgetSource):
         return SongRepository().load(self.path)
 
     def importSlideName(self):
-        return self.song.title or self.fileName
+        from .song_versions import versioned_title
+        return versioned_title(self.song, self.fileName, self.default_version) or self.fileName
 
     def importVariants(self):
         return list(self.song.variant_texts)

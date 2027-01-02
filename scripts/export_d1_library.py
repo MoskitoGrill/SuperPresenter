@@ -15,7 +15,7 @@ from superpresenter.services.song_search import normalize
 TABLES = (
     "accounts", "tokens", "songs", "song_revisions", "bands", "playlists", "playlist_readers",
     "playlist_versions", "playlist_items", "playlist_review_dismissals", "desktop_bands",
-    "playlist_events", "live_events", "live_event_queue",
+    "playlist_events", "live_events", "live_event_queue", "song_versions",
 )
 
 

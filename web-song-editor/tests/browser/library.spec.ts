@@ -142,4 +142,45 @@ test('kapelník najde, upraví a vyexportuje vícejazyčnou píseň z knihovny',
   await action('Editor písní').click();
   await expect(page.getByRole('heading', { name: 'Editor písní' })).toBeVisible();
   await expect(page.getByLabel('Název písně')).toHaveCount(0);
+
+  const songTitle = page.getByLabel('Název písně', { exact: true });
+  await action(title).click();
+  await action('Knihovna').click();
+  await expect(songTitle).toHaveCount(0);
+
+  await action(title).click();
+  await songTitle.fill('Dočasný název');
+  await songTitle.fill(title);
+  await action('Knihovna').click();
+  await expect(songTitle).toHaveCount(0);
+
+  await action('Nová píseň').click();
+  await songTitle.fill('Rozepsaná píseň');
+  await songTitle.clear();
+  await action('Knihovna').click();
+  await expect(songTitle).toHaveCount(0);
+
+  await action(title).click();
+  await songTitle.fill('Opravdu změněný název');
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toContain('Píseň má neuložené změny');
+    await dialog.dismiss();
+  });
+  await action('Knihovna').click();
+  await expect(songTitle).toHaveValue('Opravdu změněný název');
+  page.once('dialog', dialog => dialog.accept());
+  await action('Knihovna').click();
+  await expect(action('Pokračovat v konceptu')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await action('Nová píseň').click();
+  await songTitle.fill('Druhý koncept');
+  page.once('dialog', dialog => dialog.accept());
+  await action('Knihovna').click();
+  await page.getByText('Uložené koncepty', { exact: true }).click();
+  await action('Opravdu změněný název').click();
+  await expect(songTitle).toHaveValue('Opravdu změněný název');
+  page.once('dialog', dialog => dialog.accept());
+  await action('Knihovna').click();
+  await page.getByRole('link', { name: 'Zpěvník' }).click();
+  await expect(page).toHaveURL(/songbook\.html$/);
 });

@@ -1,10 +1,10 @@
 import { Database, HttpError, identifier, integer, requireThat, type Payload, type Song } from './db';
-import { compareSongs, snapshotTitle, validateArrangement } from './songs';
+import { compareSongs, pinnedVersion, snapshotTitle, validateArrangement } from './songs';
 
 type State = 'draft' | 'confirmed';
 type Version = { version: number; source_draft: number | null };
 export type PlaylistRow = { id: string; sunday: string; band_id: string };
-type Item = Song & { position: number; arrangement: string; snapshot_xml: string | null };
+type Item = Song & { position: number; arrangement: string; snapshot_xml: string | null; is_base?: number };
 type Pin = Pick<Item, 'id' | 'revision' | 'arrangement' | 'snapshot_xml'>;
 type Dismissal = { position: number; song_id: string; base_revision: number; proposed_revision: number };
 const changed = 'Playlist se mezitím změnil. Načtěte termín znovu.';
@@ -41,7 +41,8 @@ async function sourceOf(db: Database, id: string, confirmed: Version) {
 
 function itemsOf(db: Database, id: string, version: number) {
   return db.all<Item>(`SELECT i.position, i.song_id AS id, i.song_revision AS revision, i.arrangement, r.title,
-    coalesce(i.snapshot_xml, r.xml) AS xml, i.snapshot_xml FROM playlist_items i JOIN song_revisions r
+    coalesce(i.snapshot_xml, r.xml) AS xml, i.snapshot_xml,
+    EXISTS(SELECT 1 FROM song_versions v WHERE v.family_id = i.song_id) AS is_base FROM playlist_items i JOIN song_revisions r
     ON (r.song_id, r.revision) = (i.song_id, i.song_revision) WHERE i.playlist_id = ? AND i.version = ? ORDER BY i.position`,
   id, version);
 }
@@ -56,7 +57,10 @@ export async function playlistView(db: Database, row: PlaylistRow | null, state:
       FROM bands b LEFT JOIN playlist_events e ON (e.band_id, e.sunday) = (b.id, ?) WHERE b.id = ?`, row.sunday, row.band_id),
   ]);
   return { ...row, ...labels, state, sourceDraft, version: current.version,
-    items: items.map(({ snapshot_xml, position, ...item }) => snapshot_xml ? { ...item, title: snapshotTitle(snapshot_xml) } : item) };
+    items: items.map(({ snapshot_xml, position, is_base, ...item }) => ({
+      ...item, ...(snapshot_xml ? { title: snapshotTitle(snapshot_xml) } : {}),
+      ...(is_base ? { versionLabel: 'Výchozí' } : {}), ...pinnedVersion(item.xml),
+    })) };
 }
 
 const nextVersion = async (db: Database, id: string) =>

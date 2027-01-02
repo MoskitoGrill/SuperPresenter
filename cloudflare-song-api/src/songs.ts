@@ -21,6 +21,12 @@ function document(xml: string) {
   return parsed;
 }
 export const snapshotTitle = (xml: string) => name(document(xml).documentElement!);
+export function pinnedVersion(xml: string) {
+  if (!xml.includes('song-version=')) return {};
+  const root = document(xml).documentElement!;
+  const versionLabel = root.getAttribute('song-version');
+  return versionLabel ? { versionLabel, familyTitle: root.getAttribute('song-family-title') || name(root) } : {};
+}
 
 function excerptAtMatch(text: string, words: string[]) {
   const line = text.replace(/\s+/gu, ' ').trim();
@@ -88,7 +94,19 @@ export async function saveSong(db: Database, id: string, body: Payload, username
   requireThat((current?.revision ?? 0) === expectedRevision, 409, 'Píseň má novější revizi.');
   if (current?.xml === xml) return current;
   const revision = expectedRevision + 1;
+  const family = root.getAttribute('song-family') || null;
+  const label = root.getAttribute('song-version')?.trim() || '';
+  if (family) {
+    requireThat(identifier.test(family) && family !== id && label && label.length <= 80
+      && await db.first('SELECT 1 FROM songs WHERE id = ?', family)
+      && !await db.first('SELECT 1 FROM song_versions WHERE (song_id = ? AND family_id IS NOT NULL) OR family_id = ?', family, id),
+    422, 'Vyberte existující hlavní píseň a název verze.');
+  } else requireThat(!label, 422, 'Pojmenovaná verze musí mít hlavní píseň.');
   db.write('INSERT OR IGNORE INTO songs VALUES (?)', id);
+  const hint = root.getAttribute('song-version-hint')?.trim().slice(0, 80) || null;
+  db.write(`INSERT INTO song_versions(song_id, family_id, label, source_hint) VALUES (?, ?, ?, ?)
+    ON CONFLICT(song_id) DO UPDATE SET family_id=excluded.family_id, label=excluded.label,
+      source_hint=coalesce(excluded.source_hint, song_versions.source_hint)`, id, family, label, hint);
   db.write('INSERT INTO song_revisions(song_id, revision, title, xml, created_by) VALUES (?, ?, ?, ?, ?)',
     id, revision, title, xml, username);
   const sections = songParts(root).map(part => value(part.element));
@@ -98,26 +116,41 @@ export async function saveSong(db: Database, id: string, body: Payload, username
   return { id, revision, title, xml };
 }
 
+type Entry = Omit<Song, 'xml'> & { familyId: string | null; versionLabel: string | null; versionHint: string | null };
+const catalogueSql = `SELECT r.song_id AS id, r.title, r.revision, v.family_id AS familyId,
+    nullif(v.label, '') AS versionLabel, CASE WHEN v.family_id IS NULL THEN v.source_hint END AS versionHint,
+    s.title_key, s.sections FROM song_revisions r LEFT JOIN worker_song_search s ON s.song_id = r.song_id
+    LEFT JOIN song_versions v ON v.song_id = r.song_id
+    WHERE r.revision = (SELECT max(revision) FROM song_revisions WHERE song_id = r.song_id)`;
+const displayEntry = ({ id, title, revision, familyId, versionLabel, versionHint }: Entry) => ({
+  id, title, revision, ...(familyId ? { familyId, versionLabel } : {}), ...(versionHint ? { versionHint } : {}),
+});
+
 export async function catalogue(db: Database, query: string) {
   const phrase = normalize(query.slice(0, 240));
-  const words = phrase.split(' ');
-  const rows = await db.all<Omit<Song, 'xml'> & { title_key: string | null; sections: string | null }>(`
-    SELECT r.song_id AS id, r.title, r.revision, s.title_key, s.sections
-    FROM song_revisions r LEFT JOIN worker_song_search s ON s.song_id = r.song_id
-    WHERE r.revision = (SELECT max(revision) FROM song_revisions WHERE song_id = r.song_id)
-    AND (${phrase ? words.map(() => "instr(coalesce(s.title_key, lower(r.title)), ?) OR instr(coalesce(s.lyrics_key, ''), ?)").map(s => '(' + s + ')').join(' AND ') : '1'})
-    ORDER BY r.title COLLATE NOCASE, r.song_id`, ...(phrase ? words.flatMap(word => [word, word]) : []));
-  return rows.flatMap(({ id, title, revision, title_key, sections }) => {
-    if (!phrase) return [{ id, title, revision, rank: 0 }];
-    const key = title_key ?? normalize(title);
+  const words = phrase.split(' ').slice(0, 32);
+  const rows = await db.all<Entry & { title_key: string | null; sections: string | null }>(`
+    ${catalogueSql}
+    ${phrase ? `AND ${words.map(() => "(instr(coalesce(s.title_key, lower(r.title)), ?) OR instr(coalesce(s.lyrics_key, ''), ?) OR instr(lower(coalesce(v.label,'') || ' ' || coalesce(v.source_hint,'')), ?))").join(' AND ')}` : ''}
+    ORDER BY r.title COLLATE NOCASE, r.song_id`, ...(phrase ? words.flatMap(word => [word, word, word]) : []));
+  if (!phrase) return rows.map(displayEntry);
+  const found = rows.flatMap(row => {
+    const { title, title_key, sections } = row;
+    const key = [title_key ?? normalize(title), normalize(row.versionLabel ?? ''), normalize(row.versionHint ?? '')].filter(Boolean).join(' ');
     const parts = (JSON.parse(sections ?? '[]') as string[]).map(text => ({ text, key: normalize(text) }));
     const exact = parts.find(part => part.key.includes(phrase));
     const match = exact ?? parts.find(part => words.every(word => part.key.includes(word)));
     const rank = key === phrase ? 0 : key.startsWith(phrase) ? 1 : key.includes(phrase) ? 2
       : exact ? 3 : words.every(word => key.includes(word)) ? 4 : match ? 5 : -1;
     if (rank < 0) return [];
-    return [{ id, title, revision, rank, excerpt: match ? excerptAtMatch(match.text, words) : undefined }];
+    return [{ ...displayEntry(row), rank, excerpt: match ? excerptAtMatch(match.text, words) : undefined }];
   }).sort((a, b) => a.rank - b.rank).map(({ rank, ...row }) => row);
+  if (!found.length) return found;
+  const families = [...new Set(found.map(entry => entry.familyId ?? entry.id))];
+  const related = await db.all<Entry>(`${catalogueSql}
+    AND coalesce(v.family_id, r.song_id) IN (SELECT value FROM json_each(?))
+    AND r.song_id NOT IN (SELECT value FROM json_each(?))`, JSON.stringify(families), JSON.stringify(found.map(entry => entry.id)));
+  return [...found, ...related.map(displayEntry)];
 }
 
 export function compareSongs(beforeXml: string, afterXml: string, order: string) {

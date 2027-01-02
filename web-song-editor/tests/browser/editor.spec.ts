@@ -67,7 +67,7 @@ test('multilingual groups, named orders, deletion and draft recovery', async ({ 
 });
 
 test('invalid legacy guides stay locked and survive text edits, export and reload', async ({ page }) => {
-  await page.goto('./?offline=1'); page.once('dialog', d => d.accept());
+  await page.goto('./?offline=1');
   await page.getByLabel('Otevřít XML').setInputFiles({ name: 'legacy.xml', mimeType: 'application/xml', buffer: Buffer.from('<slide name="Legacy"><variant name="cz"><section name="v1">A</section></variant><repetition name="default">V1 missing</repetition></slide>') });
   await expect(page.getByText('Importované pořadí je uzamčené.', { exact: false })).toBeVisible();
   await page.getByLabel('Sloka 1', { exact: true }).fill('Changed');
@@ -116,7 +116,6 @@ test('editor previews chord alternatives and keeps projection text clean in XML'
 test('language deletion can be cancelled and preserves nested order through reload/export', async ({ page }) => {
   await page.goto('./?offline=1');
   await expect(page.getByRole('button', { name: 'Odebrat jazyk', exact: true, includeHidden: true })).toBeDisabled();
-  page.once('dialog', d => d.accept());
   await page.getByLabel('Otevřít XML').setInputFiles({ name: 'languages.xml', mimeType: 'application/xml', buffer: Buffer.from('<slide name="Delete language" song-id="11111111-1111-4111-8111-111111111111"><variant name="cz"><section name="v1">Keep</section></variant><variant name="uk"><section name="v1">Remove</section><repetition name="live" main="yes">(v1)*3</repetition></variant></slide>') });
   await page.getByLabel('Jazyková varianta', { exact: true }).selectOption('1');
   await page.locator('#language-tools > summary').click();

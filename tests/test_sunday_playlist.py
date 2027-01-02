@@ -72,6 +72,9 @@ class SundayDownloadTests(unittest.TestCase):
             self.assertEqual([source.song.title for source in sources], ["Zkouška", "Zkouška"])
             self.assertEqual(sources[0].repetitions, "(v1)*3")
             self.assertEqual(sources[0].song.main_repetition, "default")
+            self.assertEqual(library.sync_song_library(), 1)
+            self.assertEqual(library.sync_song_library(), 0)
+            cached_song = library.cached_song_paths()[0]
             update = initial.replace("Původní", "Opravená")
             self.request(200, "PUT", song_path, token=leader, body={"xml": update, "expectedRevision": 1})
             self.request(200, "POST", path + "/reviews", token=leader, body={
@@ -81,6 +84,10 @@ class SundayDownloadTests(unittest.TestCase):
             self.assertGreater(updated["version"], cached["version"])
             self.assertIn("Opravená", updated["items"][0]["xml"])
             self.assertIn("Původní", paths[0].read_text(encoding="utf-8"))
+            self.assertEqual(library.sync_song_library(), 1)
+            self.assertNotEqual(cached_song, library.cached_song_paths()[0])
+            self.assertIn("Opravená", library.cached_song_paths()[0].read_text(encoding="utf-8"))
+            self.assertIn("Původní", cached_song.read_text(encoding="utf-8"))
             with self.assertRaisesRegex(SundayError, "zatím není potvrzený"):
                 library.fetch("2026-12-20")
             self.assertEqual(library.cached(), updated)

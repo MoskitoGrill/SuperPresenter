@@ -9,6 +9,8 @@ from pathlib import Path
 from xml.parsers import expat
 
 from superpresenter.services.song_repository import SongLoadError, SongRepository
+from superpresenter.services.song_versions import version_hint
+from xml.etree import ElementTree as ET
 
 MIGRATIONS = Path(__file__).with_name("song_service_migrations")
 MAX_XML = 1024 * 1024
@@ -137,6 +139,22 @@ def save_song(db, document, expected, username=None):
     if current and current["xml"] == xml:
         return dict(current)
     db.execute("INSERT OR IGNORE INTO songs VALUES (?)", (song_id,))
+    root = ET.fromstring(xml)
+    family = root.get("song-family")
+    label = root.get("song-version", "").strip()
+    if family:
+        if (family == song_id or not label or len(label) > 80
+                or not db.execute("SELECT 1 FROM songs WHERE id = ?", (family,)).fetchone()
+                or db.execute("""SELECT 1 FROM song_versions WHERE
+                    (song_id = ? AND family_id IS NOT NULL) OR family_id = ?""", (family, song_id)).fetchone()):
+            raise ServiceError(422, "Vyberte existující hlavní píseň a název verze.")
+    elif label:
+        raise ServiceError(422, "Pojmenovaná verze musí mít hlavní píseň.")
+    hint = root.get("song-version-hint", "").strip()[:80] or None
+    db.execute("""INSERT INTO song_versions(song_id, family_id, label, source_hint) VALUES (?, ?, ?, ?)
+                  ON CONFLICT(song_id) DO UPDATE SET family_id=excluded.family_id, label=excluded.label,
+                    source_hint=coalesce(excluded.source_hint, song_versions.source_hint)""",
+               (song_id, family, label, hint))
     db.execute(
         """INSERT INTO song_revisions(song_id, revision, title, xml, created_by)
            VALUES (?, ?, ?, ?, ?)""",
@@ -166,7 +184,9 @@ def import_library(path, folder, *, check=False):
 
     added = unchanged = 0
     with database(path, write=not check) as db:
-        for song_id, (filename, document) in documents.items():
+        for song_id, (filename, document) in sorted(
+            documents.items(), key=lambda entry: bool(ET.fromstring(entry[1][1][2]).get("song-family")),
+        ):
             current = latest_song(db, song_id)
             if current:
                 if current["xml"] != document[2]:
@@ -176,4 +196,8 @@ def import_library(path, folder, *, check=False):
                 if not check:
                     save_song(db, document, 0)
                 added += 1
+            hint = version_hint(filename)
+            if hint and not check:
+                db.execute("""INSERT INTO song_versions(song_id, label, source_hint) VALUES (?, '', ?)
+                              ON CONFLICT(song_id) DO UPDATE SET source_hint=excluded.source_hint""", (song_id, hint))
     return added, unchanged

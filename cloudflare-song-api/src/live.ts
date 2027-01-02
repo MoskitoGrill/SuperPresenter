@@ -33,8 +33,10 @@ export async function events(db: Database, method: string, id: string | undefine
   requireThat(event, 404, 'Akce není dostupná.');
   const now = nowSeconds();
   if (!route && method === 'GET') {
-    const queue = await db.all(`SELECT q.id AS entry, q.song_id AS id, q.revision, r.title FROM live_event_queue q
+    const queue = await db.all(`SELECT q.id AS entry, q.song_id AS id, q.revision, r.title,
+      NULLIF(v.label, '') AS versionLabel FROM live_event_queue q
       JOIN song_revisions r ON (q.song_id, q.revision) = (r.song_id, r.revision)
+      LEFT JOIN song_versions v ON v.song_id = q.song_id
       WHERE q.event_id = ? ORDER BY q.id`, id);
     return { id, name: event.name, queue, activeEntry: event.active_entry, part: event.part, controlled: event.lease_until > now };
   }

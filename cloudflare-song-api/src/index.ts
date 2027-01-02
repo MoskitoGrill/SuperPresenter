@@ -109,6 +109,17 @@ async function route(db: Database, request: Request, env: Env, url: URL, path: s
   if (path.startsWith('/songbook/')) return readSongbook(db, request, env, url, path, body);
   const user = await editorAccount(db, request, env, method !== 'GET');
   if (path === '/me' && method === 'GET') return user;
+  if (method === 'GET' && user.role === 'desktop' && path === '/library/songs') {
+    return db.all('SELECT song_id AS id, max(revision) AS revision FROM song_revisions GROUP BY song_id ORDER BY song_id');
+  }
+  const librarySong = path.match(/^\/library\/songs\/([^/]+)$/)?.[1];
+  if (method === 'GET' && user.role === 'desktop' && librarySong && identifier.test(librarySong)) {
+    const revision = Number(query.get('revision'));
+    requireThat(Number.isSafeInteger(revision) && revision > 0, 422, 'Neplatná revize.');
+    const record = await latestSong(db, librarySong, revision);
+    requireThat(record, 404, 'Píseň není dostupná.');
+    return record;
+  }
   if (path === '/playlists' && method === 'GET') {
     requireThat(user.role !== 'member', 403, 'Přístup odepřen.');
     const desktopBand = user.role === 'desktop'

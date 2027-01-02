@@ -1,8 +1,10 @@
 """Download and retain the last complete, confirmed Sunday playlist."""
 
 import json
+import hashlib
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
@@ -101,19 +103,13 @@ class SundayLibrary:
 
     def fetch(self, sunday, *, on_or_after=None):
         base, token, local, band = self.configuration()
-        handlers = [NoRedirect()]
-        if local:
-            handlers.append(ProxyHandler({}))
         query = {"sunday": sunday}
         if on_or_after is not None:
             query["onOrAfter"] = on_or_after
         if band != "default":
             query["band"] = band
-        request = Request(base + "/api/playlists?" + urlencode(query),
-                          headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
         try:
-            with build_opener(*handlers).open(request, timeout=8) as response:
-                playlist = read_json(response)
+            playlist = self.download(base, token, local, "/api/playlists?" + urlencode(query))
         except HTTPError as exc:
             exc.close()
             message = {
@@ -134,6 +130,97 @@ class SundayLibrary:
         playlist["downloadedAt"] = datetime.now(timezone.utc).isoformat()
         self.store(playlist, band)
         return playlist
+
+    @staticmethod
+    def download(base, token, local, path):
+        handlers = [NoRedirect()]
+        if local:
+            handlers.append(ProxyHandler({}))
+        request = Request(base + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json",
+                                                "User-Agent": "SuperPresenter-SundayPlaylist/1.0"})
+        with build_opener(*handlers).open(request, timeout=8) as response:
+            return read_json(response)
+
+    def library_paths(self, base):
+        folder = self.directory / "webova-knihovna" / hashlib.sha256(base.encode()).hexdigest()[:24]
+        index = folder / "index.json"
+        return folder, index
+
+    @staticmethod
+    def library_entries(records):
+        if not isinstance(records, list):
+            raise SundayError("Služba nevrátila seznam revizí knihovny.")
+        entries = {}
+        for item in records:
+            if not isinstance(item, dict):
+                raise SundayError("Neplatná položka knihovny.")
+            identifier, revision = item.get("id"), item.get("revision")
+            if (not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", identifier)
+                    or type(revision) is not int or not 1 <= revision < 10**15 or identifier in entries):
+                raise SundayError("Neplatná revize v knihovně.")
+            entries[identifier] = revision
+        return entries
+
+    def cached_song_paths(self):
+        try:
+            base, _, _, _ = self.configuration()
+            folder, index = self.library_paths(base)
+            with index.open("rb") as stream:
+                entries = self.library_entries(read_json(stream))
+            return [folder / f"{identifier}-{revision}.xml" for identifier, revision in entries.items()]
+        except (OSError, SundayError):
+            return []
+
+    def sync_song_library(self):
+        base, token, local, _ = self.configuration()
+        folder, index = self.library_paths(base)
+        try:
+            records = self.download(base, token, local, "/api/library/songs")
+            entries = self.library_entries(records)
+            folder.mkdir(parents=True, exist_ok=True)
+            pending = [(identifier, revision) for identifier, revision in entries.items()
+                       if not (folder / f"{identifier}-{revision}.xml").is_file()]
+
+            def fetch_song(entry):
+                identifier, revision = entry
+                record = self.download(base, token, local, f"/api/library/songs/{identifier}?revision={revision}")
+                if not isinstance(record, dict) or record.get("id") != identifier or record.get("revision") != revision:
+                    raise SundayError("Služba vrátila jinou revizi písně.")
+                xml = record.get("xml")
+                if not isinstance(xml, str):
+                    raise SundayError("Služba nevrátila XML písně.")
+                song = SongRepository().loads(xml.encode("utf-8"))
+                if song.attributes.get("song-id", "").lower() != identifier:
+                    raise SundayError("Stažená píseň má jiné ID.")
+                self.write_text(folder / f"{identifier}-{revision}.xml", xml)
+
+            with ThreadPoolExecutor(max_workers=6) as worker:
+                list(worker.map(fetch_song, pending))
+            self.write_text(index, json.dumps(records, ensure_ascii=False))
+            return len(pending)
+        except HTTPError as exc:
+            exc.close()
+            message = {
+                401: "Desktopový token není platný.",
+                403: "Desktop nemá přístup ke knihovně.",
+                404: ("Místní služba zatím stahování knihovny nepodporuje. Restartujte ji z aktuální větve test."
+                      if local else f"Služba na {base} zatím stahování knihovny nepodporuje."),
+            }.get(exc.code, f"Služba vrátila HTTP {exc.code}.")
+            raise SundayError(message) from exc
+        except (OSError, URLError, SongLoadError) as exc:
+            raise SundayError("Webovou knihovnu se nepodařilo stáhnout.") from exc
+
+    @staticmethod
+    def write_text(destination, value):
+        temporary = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", dir=destination.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(value)
+            temporary.replace(destination)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def store(self, playlist, band="default"):
         self.directory.mkdir(parents=True, exist_ok=True)

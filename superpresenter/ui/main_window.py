@@ -740,8 +740,9 @@ class GUI(ProjectionProfiles, SongEditorPanel):
         if select_first and not self._prepare_song_transition():
             return False
         sources = []
-        for path in self.sunday_sync.library.materialize(playlist):
+        for path, item in zip(self.sunday_sync.library.materialize(playlist), playlist['items']):
             source = WidgetSource(str(path))
+            source.default_version = item.get('versionLabel') == 'Výchozí'
             if source.err:
                 raise SundayError(source.load_warning or 'Píseň není dostupná.')
             validate_editor_fields(source.song)

@@ -70,9 +70,16 @@ test('Pages editor, protected reader and independent desktop token share the dat
   await call('/songs', 403, { role: 'desktop' });
   await call('/songs/' + id, 401, { role: 'reader', method: 'PUT', body: { xml: xml(id, 'Píseň'), expectedRevision: 0 } });
   for (const entry of [id, second]) await call('/songs/' + entry, 200, {
-    role: 'editor', method: 'PUT', body: { xml: xml(entry, 'Píseň'), expectedRevision: 0 },
+    role: 'editor', method: 'PUT', body: {
+      xml: entry === id ? xml(entry, 'Píseň') : xml(entry, 'Jiný název').replace('<slide ',
+        `<slide song-family="${id}" song-family-title="Píseň" song-version="Suchdol" `),
+      expectedRevision: 0,
+    },
   });
   assert.equal((await call('/songbook/songs?q=cesta%20domu', 200, { role: 'reader' }))[0].excerpt, 'Cesta domů');
+  const grouped = await call('/songbook/songs?q=suchdol', 200, { role: 'reader' });
+  assert.deepEqual(grouped.map(item => item.id), [second, id]);
+  assert.equal(grouped[0].familyId, id);
   const created = await call('/playlists/draft', 200, { role: 'editor', method: 'PUT', body: {
     sunday, expectedVersion: 0, expectedPlaylistId: null, expectedConfirmedVersion: 0,
     items: [{ id, revision: 1, arrangement: 'kapela' }, { id: second, revision: 1, arrangement: 'default' }],
@@ -80,6 +87,11 @@ test('Pages editor, protected reader and independent desktop token share the dat
   const desktopPlaylist = await call('/playlists?sunday=' + sunday, 200, { role: 'desktop' });
   assert.equal(desktopPlaylist.state, 'confirmed');
   assert.equal(desktopPlaylist.items[0].arrangement, 'kapela');
+  assert.equal(desktopPlaylist.items[0].versionLabel, 'Výchozí');
+  assert.equal(desktopPlaylist.items[1].versionLabel, 'Suchdol');
+  const manifest = await call('/library/songs', 200, { role: 'desktop' });
+  assert.deepEqual(manifest, [{id, revision: 1}, {id: second, revision: 1}]);
+  assert.match((await call('/library/songs/' + second + '?revision=1', 200, { role: 'desktop' })).xml, /song-version="Suchdol"/);
   assert.match(desktopPlaylist.items[0].xml, /web-chords/);
   assert.equal((await call('/songbook/playlists/upcoming?sunday=' + sunday, 200, { role: 'reader' })).id, created.id);
 

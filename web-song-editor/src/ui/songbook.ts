@@ -3,7 +3,8 @@ import { LAST_PART, TITLE_SLIDE, playSong, refreshSongChords, showSong, type Per
 import { showLiveEvents } from './liveEvents';
 import { copyLink } from './sharing';
 import { adjacentDates, dateLabel, dateValue, shiftDate } from './playlistDates';
-import { bindSongSearch, songSearchLabel, withSongExcerpt } from './songSearch';
+import { bindSongSearch, songSearchLabel } from './songSearch';
+import { songVersionRows, versionedSongTitle as titleOf } from './songVersions';
 import { textPreferences } from './textPreferences';
 import { playlistPlayback } from './playlistPlayback';
 import './bjb-theme.css';
@@ -37,7 +38,6 @@ function button(text: string, action: () => void) {
   return control;
 }
 
-function titleOf(entry: SongEntry) { return entry.title || 'Píseň bez názvu'; }
 
 function showPlaylist(playlist: Playlist, target = root) {
   const date = new Date(playlist.sunday + 'T00:00:00Z');
@@ -231,9 +231,7 @@ function showCatalogue() {
   notice.setAttribute('role', 'status');
   let openRequest = 0;
   const update = (matches: SongEntry[], loading: boolean) => {
-    list.replaceChildren(...matches.map(entry => {
-      const row = el('li');
-      const action = button(titleOf(entry), async () => {
+    list.replaceChildren(...songVersionRows(matches, async entry => {
         const request = ++openRequest;
         try {
           const record = await songbookApi.song(entry.id);
@@ -241,9 +239,6 @@ function showCatalogue() {
         } catch (error) {
           if (request === openRequest) song.replaceChildren(el('p', (error as Error).message));
         }
-      });
-      row.append(withSongExcerpt(action, entry));
-      return row;
     }));
     notice.textContent = loading ? 'Hledám…' : matches.length ? `Písní: ${matches.length}` : 'Žádné písně.';
   };
