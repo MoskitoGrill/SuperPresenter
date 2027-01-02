@@ -37,13 +37,13 @@ test('kapelník najde, upraví a vyexportuje vícejazyčnou píseň z knihovny',
       if (path === '/api/me') return reply({ username: 'local:editor', role: 'leader' });
       if (path === '/api/songs' && method === 'GET') {
         const excerpt = new URL(request.url()).searchParams.get('q') === 'prvni druhy' ? 'První\nDruhý' : undefined;
-        return reply(stored ? [{ id, title, revision: stored.revision, excerpt }] : []);
+        return reply(stored ? [{ id, title: stored.title, revision: stored.revision, excerpt }] : []);
       }
       if (path === '/api/songs/' + id && method === 'GET') return reply(stored, stored ? 200 : 404);
       if (path === '/api/songs/' + id && method === 'PUT') {
         const { expectedRevision, xml } = request.postDataJSON();
         if (expectedRevision !== (stored?.revision ?? 0)) return reply({}, 409);
-        stored = { id, title, revision: expectedRevision + 1, xml };
+        stored = { id, title: /<slide[^>]*\bname="([^"]+)"/.exec(xml)?.[1] ?? title, revision: expectedRevision + 1, xml };
         return reply(stored);
       }
       return reply({}, 404);
@@ -162,24 +162,36 @@ test('kapelník najde, upraví a vyexportuje vícejazyčnou píseň z knihovny',
 
   await action(title).click();
   await songTitle.fill('Opravdu změněný název');
-  page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Píseň má neuložené změny');
-    await dialog.dismiss();
-  });
+  const unsaved = page.getByRole('dialog', { name: 'Neuložené změny' });
   await action('Knihovna').click();
+  await unsaved.getByRole('button', { name: 'Zrušit' }).click();
   await expect(songTitle).toHaveValue('Opravdu změněný název');
-  page.once('dialog', dialog => dialog.accept());
   await action('Knihovna').click();
-  await expect(action('Pokračovat v konceptu')).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
+  await unsaved.getByRole('button', { name: 'Zahodit změny' }).click();
+  await expect(songTitle).toHaveCount(0);
+  await action(title).click();
+  await expect(songTitle).toHaveValue(title);
+  await action('Knihovna').click();
+
   await action('Nová píseň').click();
-  await songTitle.fill('Druhý koncept');
-  page.once('dialog', dialog => dialog.accept());
+  await songTitle.fill('Obnova po přerušení');
+  await page.goto('./');
+  await expect(songTitle).toHaveCount(0);
+  await action('Nová píseň').click();
+  const recovery = page.getByRole('dialog', { name: 'Obnovit koncept po přerušení?' });
+  await expect(recovery).toContainText('Obnova po přerušení');
+  await recovery.getByRole('button', { name: 'Obnovit koncept' }).click();
+  await expect(songTitle).toHaveValue('Obnova po přerušení');
   await action('Knihovna').click();
-  await page.getByText('Uložené koncepty', { exact: true }).click();
-  await action('Opravdu změněný název').click();
-  await expect(songTitle).toHaveValue('Opravdu změněný název');
-  page.once('dialog', dialog => dialog.accept());
+  await unsaved.getByRole('button', { name: 'Zahodit změny' }).click();
+
+  await action(title).click();
+  await songTitle.fill('Uloženo při odchodu');
+  await action('Knihovna').click();
+  await unsaved.getByRole('button', { name: 'Uložit a pokračovat' }).click();
+  await expect(songTitle).toHaveCount(0);
+  await action('Uloženo při odchodu').click();
+  await expect(songTitle).toHaveValue('Uloženo při odchodu');
   await action('Knihovna').click();
   await page.getByRole('link', { name: 'Zpěvník' }).click();
   await expect(page).toHaveURL(/songbook\.html$/);
